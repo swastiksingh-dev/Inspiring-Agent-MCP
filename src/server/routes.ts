@@ -1,0 +1,405 @@
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { getFolderById, getItemById, getSettings, getUsageById, putSetting } from '../db/repos.js';
+import {
+  createBackup,
+  exportFolder,
+  exportMoodboard,
+  listBackups,
+  restoreBackup,
+} from '../core/backup.js';
+import {
+  createFolder,
+  getBreadcrumbs,
+  getFolderTree,
+  moveFolder,
+  readFolderTaste,
+  renameFolder,
+  setFolderMeta,
+  writeFolderTaste,
+} from '../core/folders.js';
+import { approveInboxItem, rejectInboxItem } from '../core/inbox.js';
+import {
+  getItemDetail,
+  listItemSummaries,
+  searchItemSummaries,
+  updateItem,
+} from '../core/items.js';
+import { isInside, safeJoin } from '../core/paths.js';
+import { rescanLibrary } from '../core/rescan.js';
+import {
+  permanentDeleteFolder,
+  permanentDeleteItem,
+  listTrash,
+  restoreFolder,
+  restoreItem,
+  trashFolder,
+  trashItem,
+} from '../core/trash.js';
+import {
+  addItemToBoard,
+  createBoard,
+  deleteBoardById,
+  getBoardDetail,
+  getBoards,
+  removeItemFromBoard,
+  renameBoard,
+  reorderBoard,
+} from '../core/moodboards.js';
+import { getUsageHistory, setUsageOutcome } from '../core/usage.js';
+import { handleUpload } from '../ingest/upload.js';
+import { AppError } from '../types.js';
+import type { AppDeps } from './app.js';
+import { paginationSchema } from './guards.js';
+
+const idParam = z.object({ id: z.string().min(1) });
+const folderIdParam = z.object({ folderId: z.string().min(1) });
+const listQuery = paginationSchema.extend({
+  folderId: z.string().optional(),
+  type: z.enum(['video', 'image', 'gif', 'pdf', 'note', 'link']).optional(),
+  tag: z.string().optional(),
+  minRating: z.coerce.number().int().min(1).max(5).optional(),
+  status: z.enum(['approved', 'inbox']).optional(),
+  createdBy: z.enum(['user', 'agent']).optional(),
+  sort: z.enum(['newest', 'rating', 'mostUsed']).optional(),
+});
+
+function wrap<T>(rows: T[], total: number, limit: number, offset: number) {
+  return { items: rows, total, limit, offset };
+}
+
+export function registerRoutes(app: FastifyInstance, deps: AppDeps): void {
+  const { ctx, queue } = deps;
+
+  app.get('/api/health', async () => ({
+    ok: true,
+    version: '0.1.0',
+    homeDir: ctx.config.homeDir,
+    port: ctx.config.port,
+  }));
+
+  app.get('/api/settings', async () => getSettings(ctx.db, ctx.config.homeDir));
+  app.put('/api/settings', async (request) => {
+    const body = z
+      .object({
+        uploadLimitMb: z.number().int().min(1).max(2048).optional(),
+        autoApprove: z.boolean().optional(),
+        autoApproveFolderId: z.string().nullable().optional(),
+        theme: z.enum(['dark', 'light']).optional(),
+        reducedMotion: z.boolean().optional(),
+      })
+      .parse(request.body);
+    const keys: Record<string, string> = {
+      uploadLimitMb: 'upload_limit_mb',
+      autoApprove: 'auto_approve',
+      autoApproveFolderId: 'auto_approve_folder_id',
+      theme: 'theme',
+      reducedMotion: 'reduced_motion',
+    };
+    for (const [key, column] of Object.entries(keys)) {
+      const value = body[key as keyof typeof body];
+      if (value !== undefined) putSetting(ctx.db, column, value);
+    }
+    return getSettings(ctx.db, ctx.config.homeDir);
+  });
+  app.post('/api/settings/move-library', async (request) => {
+    const { newPath } = z.object({ newPath: z.string().min(1) }).parse(request.body);
+    const target = path.resolve(newPath);
+    if (isInside(ctx.config.homeDir, target)) {
+      throw new AppError(
+        'VALIDATION_ERROR',
+        400,
+        'The new library path cannot be inside the current library.',
+      );
+    }
+    await fs.mkdir(target, { recursive: true });
+    await fs.access(target, fs.constants.W_OK);
+    await fs.cp(ctx.config.libraryDir, safeJoin(target, 'library'), {
+      recursive: true,
+      force: false,
+    });
+    await fs.cp(ctx.config.inboxDir, safeJoin(target, 'inbox'), { recursive: true, force: false });
+    putSetting(ctx.db, 'library_location', target);
+    return { ok: true, newPath: target };
+  });
+
+  app.get('/api/folders', async (request) => {
+    const query = z
+      .object({
+        parentId: z.string().optional(),
+        depth: z.coerce.number().int().min(1).max(10).default(1),
+      })
+      .parse(request.query);
+    return { folders: getFolderTree(ctx, query.parentId ?? null, query.depth) };
+  });
+  app.post('/api/folders', async (request, reply) => {
+    const body = z
+      .object({
+        parentId: z.string().nullable().optional(),
+        name: z.string().min(1),
+        emoji: z.string().nullable().optional(),
+        color: z.string().nullable().optional(),
+      })
+      .parse(request.body);
+    return reply.code(201).send(await createFolder(ctx, body));
+  });
+  app.patch('/api/folders/:id', async (request) => {
+    const { id } = idParam.parse(request.params);
+    const body = z
+      .object({
+        name: z.string().min(1).optional(),
+        emoji: z.string().nullable().optional(),
+        color: z.string().nullable().optional(),
+        sortOrder: z.number().int().optional(),
+      })
+      .parse(request.body);
+    if (body.name) await renameFolder(ctx, id, body.name);
+    return setFolderMeta(ctx, id, {
+      ...(body.emoji !== undefined ? { emoji: body.emoji } : {}),
+      ...(body.color !== undefined ? { color: body.color } : {}),
+      ...(body.sortOrder !== undefined ? { sortOrder: body.sortOrder } : {}),
+    });
+  });
+  app.post('/api/folders/:id/move', async (request) => {
+    const { id } = idParam.parse(request.params);
+    const { newParentId } = z.object({ newParentId: z.string().nullable() }).parse(request.body);
+    return moveFolder(ctx, id, newParentId);
+  });
+  app.delete('/api/folders/:id', async (request, reply) => {
+    const { id } = idParam.parse(request.params);
+    await trashFolder(ctx, id);
+    return reply.code(204).send();
+  });
+  app.get('/api/folders/:id/breadcrumbs', async (request) => {
+    const { id } = idParam.parse(request.params);
+    const folder = getFolderById(ctx.db, id);
+    if (!folder) throw new AppError('NOT_FOUND', 404, `Folder '${id}' not found.`);
+    return { breadcrumbs: getBreadcrumbs(ctx, folder) };
+  });
+  app.get('/api/folders/:id/taste', async (request) =>
+    readFolderTaste(ctx, idParam.parse(request.params).id),
+  );
+  app.put('/api/folders/:id/taste', async (request) => {
+    const { id } = idParam.parse(request.params);
+    const { content } = z.object({ content: z.string().max(200_000) }).parse(request.body);
+    return writeFolderTaste(ctx, id, content);
+  });
+
+  app.get('/api/items', async (request) => {
+    const query = listQuery.parse(request.query);
+    const { items, total } = listItemSummaries(ctx, {
+      folderId: query.folderId ?? undefined,
+      type: query.type,
+      tag: query.tag,
+      minRating: query.minRating,
+      status: query.status,
+      createdBy: query.createdBy,
+      sort: query.sort,
+      limit: query.limit,
+      offset: query.offset,
+    });
+    return wrap(items, total, query.limit, query.offset);
+  });
+  app.get('/api/items/:id', async (request) =>
+    getItemDetail(ctx, idParam.parse(request.params).id),
+  );
+  app.patch('/api/items/:id', async (request) => {
+    const { id } = idParam.parse(request.params);
+    const body = z
+      .object({
+        title: z.string().min(1).optional(),
+        description: z.string().optional(),
+        whyILike: z.string().optional(),
+        tags: z.array(z.string()).optional(),
+        rating: z.number().int().min(1).max(5).nullable().optional(),
+      })
+      .parse(request.body);
+    return updateItem(ctx, id, body, { userEdit: true });
+  });
+  app.delete('/api/items/:id', async (request, reply) => {
+    await trashItem(ctx, idParam.parse(request.params).id);
+    return reply.code(204).send();
+  });
+  app.post('/api/items/:id/retry-analysis', async (request) => {
+    const { id } = idParam.parse(request.params);
+    if (!getItemById(ctx.db, id)) throw new AppError('NOT_FOUND', 404, `Item '${id}' not found.`);
+    try {
+      return await queue.retry(id);
+    } catch (error) {
+      throw new AppError('CONFLICT', 409, error instanceof Error ? error.message : 'Retry failed.');
+    }
+  });
+  app.get('/api/search', async (request) => {
+    const query = listQuery.extend({ q: z.string().default('') }).parse(request.query);
+    const filters = {
+      folderId: query.folderId ?? undefined,
+      type: query.type,
+      tag: query.tag,
+      minRating: query.minRating,
+      status: query.status ?? 'approved',
+      createdBy: query.createdBy,
+      sort: query.sort,
+      limit: query.limit,
+      offset: query.offset,
+    };
+    const result = query.q.trim()
+      ? searchItemSummaries(ctx, query.q, filters)
+      : listItemSummaries(ctx, filters);
+    return wrap(result.items, result.total, query.limit, query.offset);
+  });
+  app.post('/api/upload', async (request, reply) => {
+    const result = await handleUpload(ctx, queue, request.parts());
+    return reply.code(201).send(result);
+  });
+
+  app.get('/api/inbox', async (request) => {
+    const query = paginationSchema.parse(request.query);
+    const result = listItemSummaries(ctx, {
+      status: 'inbox',
+      limit: query.limit,
+      offset: query.offset,
+    });
+    return wrap(result.items, result.total, query.limit, query.offset);
+  });
+  app.post('/api/inbox/:id/approve', async (request) => {
+    const { id } = idParam.parse(request.params);
+    const { folderId } = folderIdParam.parse(request.body);
+    return approveInboxItem(ctx, id, folderId);
+  });
+  app.post('/api/inbox/:id/reject', async (request, reply) => {
+    await rejectInboxItem(ctx, idParam.parse(request.params).id);
+    return reply.code(204).send();
+  });
+  app.post('/api/inbox/bulk-approve', async (request) => {
+    const { ids, folderId } = z
+      .object({ ids: z.array(z.string()), folderId: z.string() })
+      .parse(request.body);
+    const approved: string[] = [];
+    const failed: Array<{ id: string; message: string }> = [];
+    for (const id of ids) {
+      try {
+        await approveInboxItem(ctx, id, folderId);
+        approved.push(id);
+      } catch (error) {
+        failed.push({ id, message: error instanceof Error ? error.message : 'Failed' });
+      }
+    }
+    return { approved: approved.length, failed };
+  });
+  app.post('/api/inbox/bulk-reject', async (request) => {
+    const { ids } = z.object({ ids: z.array(z.string()) }).parse(request.body);
+    const rejected: string[] = [];
+    const failed: Array<{ id: string; message: string }> = [];
+    for (const id of ids) {
+      try {
+        await rejectInboxItem(ctx, id);
+        rejected.push(id);
+      } catch (error) {
+        failed.push({ id, message: error instanceof Error ? error.message : 'Failed' });
+      }
+    }
+    return { rejected: rejected.length, failed };
+  });
+
+  app.get('/api/moodboards', async () => ({ moodboards: getBoards(ctx) }));
+  app.post('/api/moodboards', async (request, reply) => {
+    const body = z
+      .object({ name: z.string().min(1), description: z.string().optional() })
+      .parse(request.body);
+    return reply.code(201).send(createBoard(ctx, body.name, body.description));
+  });
+  app.get('/api/moodboards/:id', async (request) =>
+    getBoardDetail(ctx, idParam.parse(request.params).id),
+  );
+  app.patch('/api/moodboards/:id', async (request) => {
+    const { id } = idParam.parse(request.params);
+    const body = z
+      .object({ name: z.string().min(1).optional(), description: z.string().optional() })
+      .parse(request.body);
+    return renameBoard(ctx, id, body);
+  });
+  app.delete('/api/moodboards/:id', async (request, reply) => {
+    deleteBoardById(ctx, idParam.parse(request.params).id);
+    return reply.code(204).send();
+  });
+  app.post('/api/moodboards/:id/items', async (request, reply) => {
+    const { id } = idParam.parse(request.params);
+    const body = z
+      .object({ itemId: z.string().min(1), note: z.string().optional() })
+      .parse(request.body);
+    addItemToBoard(ctx, id, body.itemId, body.note);
+    return reply.code(201).send({ ok: true });
+  });
+  app.delete('/api/moodboards/:id/items/:itemId', async (request, reply) => {
+    const { id, itemId } = z.object({ id: z.string(), itemId: z.string() }).parse(request.params);
+    removeItemFromBoard(ctx, id, itemId);
+    return reply.code(204).send();
+  });
+  app.post('/api/moodboards/:id/reorder', async (request) => {
+    const { id } = idParam.parse(request.params);
+    const { itemIds } = z.object({ itemIds: z.array(z.string()) }).parse(request.body);
+    reorderBoard(ctx, id, itemIds);
+    return { ok: true };
+  });
+
+  app.get('/api/items/:id/usage', async (request) =>
+    getUsageHistory(ctx, idParam.parse(request.params).id),
+  );
+  app.patch('/api/usage/:id', async (request) => {
+    const { id } = idParam.parse(request.params);
+    const { outcome } = z
+      .object({ outcome: z.enum(['good', 'bad', 'unknown']) })
+      .parse(request.body);
+    if (!getUsageById(ctx.db, id))
+      throw new AppError('NOT_FOUND', 404, `Usage entry '${id}' not found.`);
+    return setUsageOutcome(ctx, id, outcome);
+  });
+
+  app.post('/api/backup', async (_request, reply) => reply.code(201).send(await createBackup(ctx)));
+  app.get('/api/backup', async () => ({ backups: await listBackups(ctx) }));
+  app.post('/api/backup/restore', async (request) => {
+    const body = z
+      .object({ path: z.string().min(1), confirmed: z.boolean().default(false) })
+      .parse(request.body);
+    return restoreBackup(ctx, body.path, body.confirmed);
+  });
+  app.post('/api/folders/:id/export', async (request) =>
+    exportFolder(ctx, idParam.parse(request.params).id),
+  );
+  app.post('/api/moodboards/:id/export', async (request) =>
+    exportMoodboard(ctx, idParam.parse(request.params).id),
+  );
+  app.post('/api/rescan', async () => rescanLibrary(ctx));
+
+  app.get('/api/trash', async () => ({ entries: await listTrash(ctx) }));
+  app.post('/api/trash/:kind/:id/restore', async (request) => {
+    const { kind, id } = z
+      .object({ kind: z.enum(['folder', 'item']), id: z.string() })
+      .parse(request.params);
+    if (kind === 'folder') await restoreFolder(ctx, id);
+    else await restoreItem(ctx, id);
+    return { ok: true };
+  });
+  app.delete('/api/trash/:kind/:id', async (request, reply) => {
+    const { kind, id } = z
+      .object({ kind: z.enum(['folder', 'item']), id: z.string() })
+      .parse(request.params);
+    if (kind === 'folder') await permanentDeleteFolder(ctx, id);
+    else await permanentDeleteItem(ctx, id);
+    return reply.code(204).send();
+  });
+
+  // Link download is Session 3; the endpoint exists with an actionable message.
+  const linkUnavailable = async (): Promise<never> => {
+    throw new AppError(
+      'NOT_IMPLEMENTED',
+      501,
+      'Link downloading ships in a later release. Upload the file instead.',
+    );
+  };
+  app.post('/api/links', linkUnavailable);
+  app.get('/api/links/downloader', async () => ({ installed: false, version: null, path: null }));
+  app.post('/api/links/downloader/update', linkUnavailable);
+}

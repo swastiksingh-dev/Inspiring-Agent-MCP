@@ -1,0 +1,11 @@
+dist/
+node_modules/
+coverage/
+web/dist/
+.agents/
+AGENTS.md
+PRD.md
+README.md
+test/fixtures/
+package-lock.json
+*.db

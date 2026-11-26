@@ -1,0 +1,202 @@
+/** Shared domain types for Inspiring Agent MCP. */
+
+export type ItemType = 'video' | 'image' | 'gif' | 'pdf' | 'note' | 'link';
+export type ItemStatus = 'approved' | 'inbox';
+export type AnalysisStatus = 'pending' | 'running' | 'done' | 'failed';
+export type Outcome = 'unknown' | 'good' | 'bad';
+
+export interface AppErrorDetails {
+  suggestions?: string[];
+  field?: string;
+  [key: string]: unknown;
+}
+
+/** Application error with a stable REST code and HTTP status. */
+export class AppError extends Error {
+  readonly code: string;
+  readonly status: number;
+  readonly details?: AppErrorDetails;
+
+  constructor(code: string, status: number, message: string, details?: AppErrorDetails) {
+    super(message);
+    this.name = 'AppError';
+    this.code = code;
+    this.status = status;
+    this.details = details;
+  }
+}
+
+/** Minimal event sink so core/ never imports the HTTP layer (ARCHITECTURE §2). */
+export interface EventSink {
+  emit(type: string, payload: Record<string, unknown>): void;
+}
+
+export interface Config {
+  homeDir: string;
+  libraryDir: string;
+  inboxDir: string;
+  trashDir: string;
+  backupsDir: string;
+  toolsDir: string;
+  port: number;
+  host: string;
+  logLevel: string;
+  uploadLimitBytes: number;
+  isDev: boolean;
+}
+
+export interface Folder {
+  id: string;
+  parentId: string | null;
+  name: string;
+  slug: string;
+  path: string;
+  emoji: string | null;
+  color: string | null;
+  sortOrder: number;
+  agentCreated: boolean;
+  trashed: boolean;
+  createdAt: string;
+  updatedAt: string;
+  itemCount?: number;
+  childCount?: number;
+}
+
+export interface Item {
+  id: string;
+  folderId: string | null;
+  type: ItemType;
+  title: string;
+  description: string;
+  whyILike: string;
+  tags: string[];
+  rating: number | null;
+  sourceUrl: string | null;
+  filePath: string | null;
+  status: ItemStatus;
+  createdBy: 'user' | 'agent';
+  agentName: string | null;
+  agentWritten: boolean;
+  sizeBytes: number | null;
+  width: number | null;
+  height: number | null;
+  durationSec: number | null;
+  dominantColors: string[];
+  analysisStatus: AnalysisStatus;
+  analysisError: string | null;
+  trashed: boolean;
+  createdAt: string;
+  updatedAt: string;
+  originalName?: string | null;
+  folderPath?: string | null;
+}
+
+export interface ItemFrame {
+  id: string;
+  itemId: string;
+  frameIndex: number;
+  timestampSec: number;
+  filePath: string;
+  isSceneCut: boolean;
+}
+
+export interface Moodboard {
+  id: string;
+  name: string;
+  description: string;
+  createdAt: string;
+  updatedAt: string;
+  itemCount?: number;
+}
+
+export interface MoodboardItem {
+  itemId: string;
+  note: string;
+  sortOrder: number;
+  title?: string;
+  type?: ItemType;
+  thumbnailPath?: string | null;
+  filePath?: string | null;
+}
+
+export interface UsageRow {
+  id: string;
+  itemId: string;
+  agentName: string;
+  purpose: string;
+  outcome: Outcome;
+  createdAt: string;
+}
+
+export interface UsageStats {
+  total: number;
+  good: number;
+  bad: number;
+}
+
+export interface AnalysisJob {
+  id: string;
+  itemId: string;
+  kind: string;
+  status: AnalysisStatus;
+  attempts: number;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AnalysisJson {
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  fps?: number;
+  sceneTimestamps: number[];
+  dominantColors: string[];
+  pageCount?: number;
+  analyzedAt: string;
+  toolVersions: { ffmpeg?: string; sharp?: string };
+  [key: string]: unknown;
+}
+
+export interface Settings {
+  libraryLocation: string;
+  uploadLimitMb: number;
+  autoApprove: boolean;
+  autoApproveFolderId: string | null;
+  theme: 'dark' | 'light';
+  reducedMotion: boolean;
+  analysisConcurrency: number;
+}
+
+export interface CoreContext {
+  db: import('better-sqlite3').Database;
+  config: Config;
+  events: EventSink;
+}
+
+export interface TasteLevel {
+  level: 'root' | 'parent' | 'child';
+  path: string;
+  content: string;
+}
+
+export interface ItemSummary {
+  id: string;
+  folderId: string | null;
+  type: ItemType;
+  title: string;
+  description: string;
+  tags: string[];
+  rating: number | null;
+  status: ItemStatus;
+  createdBy: 'user' | 'agent';
+  agentName: string | null;
+  thumbnailPath: string | null;
+  width: number | null;
+  height: number | null;
+  durationSec: number | null;
+  dominantColors: string[];
+  analysisStatus: AnalysisStatus;
+  createdAt: string;
+  updatedAt: string;
+}

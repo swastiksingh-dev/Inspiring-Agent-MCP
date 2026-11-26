@@ -1,0 +1,193 @@
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import sharp from 'sharp';
+import { randomUUID } from 'node:crypto';
+import { replaceFrames, updateItemRow } from '../db/repos.js';
+import type { AnalysisJson, CoreContext, ItemFrame } from '../types.js';
+import { analysisDir, toAbsolute } from '../core/items.js';
+import { exists, safeJoin } from '../core/paths.js';
+import { FFMPEG_BIN, FFPROBE_BIN, runBinary } from './ffmpeg.js';
+import { dominantColors, writeAnalysis } from './image.js';
+
+const MAX_FRAMES = 12;
+const TILE_WIDTH = 400;
+const TILE_HEIGHT = 225;
+const LABEL_HEIGHT = 24;
+
+function parseFps(value: string | undefined): number | null {
+  if (!value || value === '0/0') return null;
+  const [numerator, denominator] = value.split('/').map(Number);
+  if (!denominator) return numerator || null;
+  return Math.round((numerator / denominator) * 100) / 100;
+}
+
+function formatTimestamp(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  const rest = (seconds % 60).toFixed(1).padStart(4, '0');
+  return `${minutes}:${rest}`;
+}
+
+/** Deterministic video analysis: metadata, scene cuts, key frames, contact sheet, colors. */
+export async function analyzeVideo(
+  ctx: CoreContext,
+  itemId: string,
+  relativeFilePath: string,
+): Promise<void> {
+  const source = toAbsolute(ctx, relativeFilePath) as string;
+  const outputDir = safeJoin(ctx.config.homeDir, analysisDir(relativeFilePath));
+  const framesDir = path.join(outputDir, 'frames');
+  await fs.mkdir(framesDir, { recursive: true });
+
+  const probe = await runBinary(
+    FFPROBE_BIN,
+    ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', source],
+    60_000,
+  );
+  const probeJson = JSON.parse(probe.stdout) as {
+    streams?: Array<{
+      codec_type?: string;
+      width?: number;
+      height?: number;
+      avg_frame_rate?: string;
+      duration?: string;
+    }>;
+    format?: { duration?: string };
+  };
+  const stream = probeJson.streams?.find((candidate) => candidate.codec_type === 'video');
+  const durationSec = Number(probeJson.format?.duration ?? stream?.duration ?? 0) || 0;
+  const width = stream?.width ?? null;
+  const height = stream?.height ?? null;
+  const fps = parseFps(stream?.avg_frame_rate);
+
+  const scenes = await runBinary(
+    FFMPEG_BIN,
+    ['-i', source, '-filter:v', "select='gt(scene,0.3)',showinfo", '-f', 'null', '-'],
+    300_000,
+  );
+  const sceneTimestamps = [...scenes.stderr.matchAll(/pts_time:([0-9.]+)/g)]
+    .map((match) => Number(match[1]))
+    .filter((value) => Number.isFinite(value))
+    .slice(0, MAX_FRAMES);
+
+  const timestamps: Array<{ time: number; sceneCut: boolean }> = sceneTimestamps.map((time) => ({
+    time,
+    sceneCut: true,
+  }));
+  if (timestamps.length < MAX_FRAMES && durationSec > 0) {
+    const needed = MAX_FRAMES - timestamps.length;
+    for (let index = 0; index < needed; index += 1) {
+      const time = (durationSec * (index + 0.5)) / needed;
+      if (!sceneTimestamps.some((scene) => Math.abs(scene - time) < 0.2)) {
+        timestamps.push({ time, sceneCut: false });
+      }
+    }
+  }
+
+  const extracted: Array<{ time: number; sceneCut: boolean; file: string }> = [];
+  for (let index = 0; index < timestamps.length; index += 1) {
+    const entry = timestamps[index];
+    const frameName = `frame-${String(index + 1).padStart(3, '0')}.jpg`;
+    const frameFile = path.join(framesDir, frameName);
+    const args = (time: number) => [
+      '-y',
+      '-ss',
+      time.toFixed(3),
+      '-i',
+      source,
+      '-frames:v',
+      '1',
+      '-q:v',
+      '3',
+      frameFile,
+    ];
+    await runBinary(FFMPEG_BIN, args(entry.time), 60_000);
+    let fileExists = await exists(frameFile);
+    if (!fileExists && entry.time > 0.25) {
+      await runBinary(FFMPEG_BIN, args(entry.time - 0.25), 60_000);
+      fileExists = await exists(frameFile);
+    }
+    if (fileExists) extracted.push({ time: entry.time, sceneCut: entry.sceneCut, file: frameFile });
+  }
+
+  if (extracted.length === 0) throw new Error('No frames could be extracted from the video.');
+  const frames: ItemFrame[] = [];
+  const frameBuffers: Array<{ buffer: Buffer; time: number; sceneCut: boolean }> = [];
+  for (let index = 0; index < extracted.length; index += 1) {
+    const entry = extracted[index];
+    frames.push({
+      id: randomUUID(),
+      itemId,
+      frameIndex: index,
+      timestampSec: entry.time,
+      filePath: path.relative(ctx.config.homeDir, entry.file).split(path.sep).join('/'),
+      isSceneCut: entry.sceneCut,
+    });
+    frameBuffers.push({
+      buffer: await fs.readFile(entry.file),
+      time: entry.time,
+      sceneCut: entry.sceneCut,
+    });
+  }
+
+  if (frameBuffers.length === 0) throw new Error('No frames could be extracted from the video.');
+  await sharp(frameBuffers[0].buffer)
+    .resize({ width: 640, withoutEnlargement: true })
+    .jpeg({ quality: 80 })
+    .toFile(path.join(outputDir, 'thumb.jpg'));
+
+  const cols = Math.min(3, frameBuffers.length);
+  const rows = Math.ceil(frameBuffers.length / cols);
+  const sheetWidth = cols * TILE_WIDTH;
+  const sheetHeight = rows * (TILE_HEIGHT + LABEL_HEIGHT);
+  const grid = sharp({
+    create: { width: sheetWidth, height: sheetHeight, channels: 3, background: '#0B0B0C' },
+  });
+  const composites: Array<{ input: Buffer; left: number; top: number }> = [];
+  for (let index = 0; index < frameBuffers.length; index += 1) {
+    const entry = frameBuffers[index];
+    const left = (index % cols) * TILE_WIDTH;
+    const top = Math.floor(index / cols) * (TILE_HEIGHT + LABEL_HEIGHT);
+    composites.push({
+      input: await sharp(entry.buffer)
+        .resize(TILE_WIDTH, TILE_HEIGHT, { fit: 'cover' })
+        .jpeg()
+        .toBuffer(),
+      left,
+      top,
+    });
+    const label = `${formatTimestamp(entry.time)}${entry.sceneCut ? ' (cut)' : ''}`;
+    const svg = `<svg width="${TILE_WIDTH}" height="${LABEL_HEIGHT}" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="#141414"/><text x="8" y="17" font-family="sans-serif" font-size="14" fill="#EDEDED">${label}</text></svg>`;
+    composites.push({ input: Buffer.from(svg), left, top: top + TILE_HEIGHT });
+  }
+  await grid
+    .composite(composites)
+    .jpeg({ quality: 82 })
+    .toFile(path.join(outputDir, 'contact-sheet.jpg'));
+
+  const posterPixels = await sharp(frameBuffers[0].buffer)
+    .resize(100, 100, { fit: 'fill' })
+    .removeAlpha()
+    .raw()
+    .toBuffer();
+  const colors = dominantColors(posterPixels);
+  const analysis: AnalysisJson = {
+    durationSec,
+    width: width ?? undefined,
+    height: height ?? undefined,
+    fps: fps ?? undefined,
+    sceneTimestamps,
+    dominantColors: colors,
+    analyzedAt: new Date().toISOString(),
+    toolVersions: { ffmpeg: 'ffmpeg-static', sharp: sharp.versions.sharp },
+  };
+  await writeAnalysis(ctx, relativeFilePath, analysis);
+  replaceFrames(ctx.db, itemId, frames);
+  updateItemRow(ctx.db, itemId, {
+    width,
+    height,
+    durationSec,
+    dominantColors: colors,
+    analysisStatus: 'done',
+    analysisError: null,
+  });
+}

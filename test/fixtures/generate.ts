@@ -1,0 +1,69 @@
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import ffmpegStatic from 'ffmpeg-static';
+import sharp from 'sharp';
+
+const dir = path.dirname(fileURLToPath(import.meta.url));
+
+function run(binary: string, args: string[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(binary, args, { windowsHide: true });
+    child.once('error', reject);
+    child.once('close', (code) => (code === 0 ? resolve() : reject(new Error(`${binary} exited ${code}`))));
+  });
+}
+
+function minimalPdf(): Buffer {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>',
+  ];
+  let body = '%PDF-1.4\n';
+  const offsets: number[] = [];
+  objects.forEach((object, index) => {
+    offsets.push(Buffer.byteLength(body));
+    body += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  const xref = Buffer.byteLength(body);
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) body += `${String(offset).padStart(10, '0')} 00000 n \n`;
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(body, 'latin1');
+}
+
+async function main(): Promise<void> {
+  await fs.mkdir(dir, { recursive: true });
+  await run(ffmpegStatic as unknown as string, [
+    '-y',
+    '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=10:d=1',
+    '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=10:d=1',
+    '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0[v]',
+    '-map', '[v]', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an',
+    path.join(dir, 'sample.mp4'),
+  ]);
+  await sharp({ create: { width: 320, height: 180, channels: 3, background: '#E8805F' } })
+    .jpeg({ quality: 85 })
+    .toFile(path.join(dir, 'sample.jpg'));
+  await sharp({ create: { width: 320, height: 180, channels: 3, background: '#3E6FB0' } })
+    .png()
+    .toFile(path.join(dir, 'sample.png'));
+  await sharp({
+    create: { width: 64, height: 64, channels: 4, background: { r: 232, g: 128, b: 95, alpha: 1 } },
+  })
+    .gif()
+    .toFile(path.join(dir, 'sample.gif'));
+  await fs.writeFile(path.join(dir, 'sample.pdf'), minimalPdf());
+  await fs.writeFile(path.join(dir, 'sample.md'), '# Sample note\n\nA fixture note for tests.\n');
+  await fs.writeFile(path.join(dir, 'corrupt.mp4'), 'this is not a video\n');
+  await fs.writeFile(path.join(dir, 'fake.jpg'), '<html><body>not a jpg</body></html>\n');
+  process.stdout.write('Fixtures generated.\n');
+}
+
+main().catch((error: unknown) => {
+  process.stderr.write(`Fixture generation failed: ${error instanceof Error ? error.message : String(error)}\n`);
+  process.exitCode = 1;
+});

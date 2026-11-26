@@ -1,0 +1,240 @@
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createHarness, type Harness } from './harness.js';
+
+const fixtures = path.dirname(fileURLToPath(import.meta.url)).replace(/integration$/, 'fixtures');
+
+type ToolResult = Awaited<ReturnType<Harness['client']['callTool']>>;
+function textOf(result: ToolResult): string {
+  const content = result.content as Array<{ type: string; text?: string }>;
+  return content.find((entry) => entry.type === 'text')?.text ?? '';
+}
+function jsonOf(result: ToolResult): Record<string, unknown> {
+  return JSON.parse(textOf(result)) as Record<string, unknown>;
+}
+
+let h: Harness;
+let boardId: string;
+
+beforeAll(async () => {
+  h = await createHarness();
+});
+
+afterAll(async () => {
+  if (h) await h.close();
+});
+
+async function call(name: string, args: Record<string, unknown> = {}): Promise<ToolResult> {
+  return h.client.callTool({ name, arguments: args });
+}
+
+describe('MCP handshake and tools', () => {
+  it('advertises exact instructions and all 14 tools, with no agent delete/rename tools', async () => {
+    expect(h.client.getInstructions()).toContain('Call get_taste_profile first.');
+    const { tools } = await h.client.listTools();
+    const names = tools.map((tool) => tool.name).sort();
+    expect(names).toEqual(
+      [
+        'create_folder',
+        'get_folder',
+        'get_item',
+        'get_item_image',
+        'get_moodboard',
+        'get_random_inspiration',
+        'get_taste_profile',
+        'list_folders',
+        'list_items',
+        'list_moodboards',
+        'log_usage',
+        'save_item',
+        'search_items',
+        'update_item',
+      ].sort(),
+    );
+    expect(names.some((name) => /delete|rename|approve|backup|settings/.test(name))).toBe(false);
+  });
+
+  it('get_taste_profile → create_folder → get_folder inheritance', async () => {
+    const profile = jsonOf(await call('get_taste_profile'));
+    expect(String(profile.taste)).toContain('# Taste:');
+    expect(profile.totals).toBeDefined();
+
+    jsonOf(await call('create_folder', { name: 'Launch Videos' }));
+    const child = jsonOf(
+      await call('create_folder', { name: 'SaaS', parentPath: 'Launch Videos' }),
+    );
+    expect(child.path).toBe('Launch Videos/SaaS');
+    expect(child.agentCreated).toBe(true);
+
+    const detail = jsonOf(await call('get_folder', { path: 'Launch Videos/SaaS' }));
+    const chain = detail.inheritedTaste as Array<{ level: string; path: string; content: string }>;
+    expect(chain.map((level) => level.level)).toEqual(['root', 'parent', 'child']);
+    expect(chain.map((level) => level.path)).toEqual(['', 'Launch Videos', 'Launch Videos/SaaS']);
+    expect(String(chain[0].content)).toContain('## Rules for the agent');
+
+    const folders = jsonOf(await call('list_folders', { parentPath: '', depth: 2 }));
+    expect((folders.folders as unknown[]).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('upload → analysis → list/search/get_item/get_item_image', async () => {
+    const foldersResponse = await fetch(`${h.url}/api/folders?depth=2`);
+    const folders = (await foldersResponse.json()) as {
+      folders: Array<{ id: string; path: string }>;
+    };
+    const folder = folders.folders.find((entry) => entry.path === 'Launch Videos/SaaS');
+    expect(folder).toBeDefined();
+    const form = new FormData();
+    form.append('folderId', folder!.id);
+    form.append(
+      'files[]',
+      new Blob([await fs.readFile(path.join(fixtures, 'sample.png'))]),
+      'sample.png',
+    );
+    const uploaded = await fetch(`${h.url}/api/upload`, { method: 'POST', body: form });
+    expect(uploaded.status).toBe(201);
+    const uploadResult = (await uploaded.json()) as {
+      items: Array<{ id: string }>;
+      errors: unknown[];
+    };
+    expect(uploadResult.errors).toEqual([]);
+    expect(uploadResult.items).toHaveLength(1);
+    const itemId = uploadResult.items[0]!.id;
+    await h.deps.queue.waitForIdle(20_000);
+
+    const listed = jsonOf(await call('list_items', { folderPath: 'Launch Videos/SaaS' }));
+    expect(listed.total).toBe(1);
+    expect(listed.hasMore).toBe(false);
+
+    const searched = jsonOf(await call('search_items', { query: 'sample' }));
+    expect((searched.items as unknown[]).length).toBeGreaterThanOrEqual(1);
+
+    const detail = jsonOf(await call('get_item', { itemId }));
+    expect(String(detail.filePath)).toMatch(/[\\/]library[\\/]/);
+    expect(await fs.stat(String(detail.filePath))).toBeDefined();
+    const usageBefore = detail.usage as { total: number };
+    expect(usageBefore.total).toBe(0);
+    const again = jsonOf(await call('get_item', { itemId }));
+    expect((again.usage as { total: number }).total).toBe(1);
+
+    const imageResult = await call('get_item_image', { itemId, kind: 'thumbnail' });
+    const image = (imageResult.content as Array<{ type: string; data?: string }>).find(
+      (entry) => entry.type === 'image',
+    );
+    expect(image?.data).toBeTruthy();
+    expect(Buffer.from(image!.data as string, 'base64').subarray(0, 2)).toEqual(
+      Buffer.from([0xff, 0xd8]),
+    );
+    expect((await call('get_item_image', { itemId, kind: 'frame', frameIndex: 0 })).isError).toBe(
+      true,
+    );
+  });
+
+  it('save_item → Inbox → REST approve → update/log → moodboards → random', async () => {
+    const saved = jsonOf(
+      await call('save_item', {
+        kind: 'textNote',
+        title: 'Agent idea',
+        text: 'A note from the agent.',
+      }),
+    );
+    expect(saved.status).toBe('inbox');
+    const savedId = String(saved.id);
+
+    const inbox = (await (await fetch(`${h.url}/api/inbox`)).json()) as {
+      items: Array<{ id: string }>;
+    };
+    expect(inbox.items.some((item) => item.id === savedId)).toBe(true);
+
+    const folders = (await (await fetch(`${h.url}/api/folders?depth=1`)).json()) as {
+      folders: Array<{ id: string; path: string }>;
+    };
+    const target = folders.folders.find((folder) => folder.path === 'Launch Videos');
+    const approved = await fetch(`${h.url}/api/inbox/${savedId}/approve`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ folderId: target!.id }),
+    });
+    expect(approved.status).toBe(200);
+    expect(((await approved.json()) as { status: string }).status).toBe('approved');
+
+    const updated = jsonOf(
+      await call('update_item', { itemId: savedId, description: 'Agent-written description' }),
+    );
+    expect(updated.agentWritten).toBe(true);
+    const logged = jsonOf(
+      await call('log_usage', { itemId: savedId, purpose: 'launch video for App X' }),
+    );
+    expect(logged.ok).toBe(true);
+
+    const boards = jsonOf(await call('list_moodboards'));
+    expect(boards.moodboards).toBeDefined();
+
+    const boardResponse = await fetch(`${h.url}/api/moodboards`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Launch board' }),
+    });
+    const board = (await boardResponse.json()) as { id: string };
+    boardId = board.id;
+    const boardDetail = jsonOf(await call('get_moodboard', { moodboardId: board.id }));
+    expect(boardDetail.name).toBe('Launch board');
+
+    const random = jsonOf(await call('get_random_inspiration', { count: 3 }));
+    expect((random.items as unknown[]).length).toBeGreaterThan(0);
+  });
+
+  it('rejects unsafe paths and reports actionable errors', async () => {
+    const unsafe = await call('save_item', {
+      kind: 'filePath',
+      title: 'Escape',
+      filePath: '/etc/passwd',
+    });
+    expect(unsafe.isError).toBe(true);
+    expect(textOf(unsafe)).toMatch(/inside the Inspiring Agent library/);
+    const missing = await call('get_folder', { path: 'Launc' });
+    expect(missing.isError).toBe(true);
+    expect(textOf(missing)).toMatch(/Did you mean/);
+    expect((await call('list_items', { folderPath: 'Nowhere' })).isError).toBe(true);
+    expect((await call('get_item', { itemId: 'missing' })).isError).toBe(true);
+    expect((await call('get_item_image', { itemId: 'missing' })).isError).toBe(true);
+    expect((await call('search_items', { query: 'nothing-matches-this' })).isError).not.toBe(true);
+    expect(
+      (await call('get_random_inspiration', { folderPath: 'Launch Videos', tag: 'none' })).isError,
+    ).not.toBe(true);
+    expect(
+      (await call('save_item', { kind: 'url', title: 'Link', url: 'not-a-url' })).isError,
+    ).toBe(true);
+  });
+
+  it('exposes all three resources and the use_my_taste prompt', async () => {
+    const resources = await h.client.listResources();
+    expect(resources.resources.some((resource) => resource.uri === 'inspiring://taste')).toBe(true);
+    const templates = await h.client.listResourceTemplates();
+    expect(templates.resourceTemplates.map((template) => template.uriTemplate)).toEqual(
+      expect.arrayContaining(['inspiring://folder/{path}/taste', 'inspiring://moodboard/{id}']),
+    );
+    const resourceText = (contents: readonly unknown[]): string =>
+      String((contents[0] as { text?: string } | undefined)?.text ?? '');
+    const root = await h.client.readResource({ uri: 'inspiring://taste' });
+    expect(resourceText(root.contents)).toContain('# Taste:');
+    const folderTaste = await h.client.readResource({
+      uri: 'inspiring://folder/Launch%20Videos%2FSaaS/taste',
+    });
+    expect(resourceText(folderTaste.contents)).toContain('root');
+    expect(resourceText(folderTaste.contents)).toContain('child');
+    const boardResource = await h.client.readResource({ uri: `inspiring://moodboard/${boardId}` });
+    expect(resourceText(boardResource.contents)).toContain('Launch board');
+    const missingBoard = await h.client.readResource({
+      uri: 'inspiring://moodboard/does-not-exist',
+    });
+    expect(resourceText(missingBoard.contents)).toContain('not found');
+
+    const prompts = await h.client.listPrompts();
+    expect(prompts.prompts.some((prompt) => prompt.name === 'use_my_taste')).toBe(true);
+    const prompt = await h.client.getPrompt({ name: 'use_my_taste' });
+    const content = prompt.messages[0]?.content as { text?: string };
+    expect(String(content?.text ?? '')).toContain('read my taste profile');
+  });
+});

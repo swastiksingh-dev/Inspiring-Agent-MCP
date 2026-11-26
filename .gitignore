@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+web/dist/
+*.db
+*.db-shm
+*.db-wal
+backups/
+tools/
+.DS_Store
+*.tmp-*
+.env
