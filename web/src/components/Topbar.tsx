@@ -173,7 +173,10 @@ export function Topbar({ folderId }: { folderId?: string }) {
               <button
                 key={type}
                 type="button"
-                onClick={() => setFilterType(filterType === type ? null : type)}
+                onClick={() => {
+                  setFilterType(filterType === type ? null : type);
+                  setShowFilters(false);
+                }}
                 className={`rounded-chip border px-2 py-1 font-mono text-[11px] uppercase ${
                   filterType === type ? 'border-accent bg-accent/10 text-accent' : 'border-border text-muted'
                 }`}
@@ -188,7 +191,10 @@ export function Topbar({ folderId }: { folderId?: string }) {
               <button
                 key={rating}
                 type="button"
-                onClick={() => setMinRating(minRating === rating ? null : rating)}
+                onClick={() => {
+                  setMinRating(minRating === rating ? null : rating);
+                  setShowFilters(false);
+                }}
                 className={`h-7 w-7 rounded font-mono text-[11px] ${
                   minRating === rating ? 'bg-accent text-bg' : 'bg-surface text-muted'
                 }`}
@@ -207,7 +213,10 @@ export function Topbar({ folderId }: { folderId?: string }) {
               <button
                 key={option.label}
                 type="button"
-                onClick={() => setCreatedByFilter(option.value)}
+                onClick={() => {
+                  setCreatedByFilter(option.value);
+                  setShowFilters(false);
+                }}
                 className={`rounded-control px-2 py-1 font-mono text-[11px] ${
                   createdByFilter === option.value
                     ? 'bg-accent text-bg'
@@ -237,7 +246,10 @@ export function Topbar({ folderId }: { folderId?: string }) {
               <button
                 key={option.value}
                 type="button"
-                onClick={() => setSortBy(option.value)}
+                onClick={() => {
+                  setSortBy(option.value);
+                  setShowFilters(false);
+                }}
                 className={`rounded-control px-2 py-1.5 text-left font-mono text-[11px] ${
                   sortBy === option.value
                     ? 'bg-accent/15 text-accent'
