@@ -10,3 +10,10 @@ tools/
 .DS_Store
 *.tmp-*
 .env
+
+# Internal documentation pack and setup files — kept locally, not published.
+.agents/
+AGENTS.md
+PRD.md
+README.md
+opencode.json.example
