@@ -5,8 +5,10 @@ import { AppError } from '../types.js';
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
 function hostnameOf(value: string | undefined): string {
+  if (!value) return 'unknown';
   try {
-    return new URL(`http://${value ?? 'unknown'}`).hostname;
+    // Host is "localhost:4747"; Origin is a full URL. Normalise both.
+    return new URL(value.includes('://') ? value : `http://${value}`).hostname;
   } catch {
     return 'unknown';
   }

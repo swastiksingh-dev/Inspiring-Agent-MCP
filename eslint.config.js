@@ -49,9 +49,23 @@ export default tseslint.config(
     },
   },
   {
-    files: ['test/**/*.ts'],
+    files: ['test/**/*.ts', 'playwright.config.ts'],
     rules: {
       '@typescript-eslint/no-non-null-assertion': 'off',
+    },
+  },
+  {
+    // React event handlers are typed to return void; async handlers passed to
+    // onClick/onChange (or to Radix callbacks) are intentional and safe. The
+    // backend keeps the full strict rule set.
+    files: ['web/src/**/*.{ts,tsx}', 'web/vite.config.ts'],
+    rules: {
+      '@typescript-eslint/no-misused-promises': 'off',
+      '@typescript-eslint/no-floating-promises': 'off',
+      '@typescript-eslint/no-invalid-void-type': 'off',
+      '@typescript-eslint/no-misused-spread': 'off',
+      '@typescript-eslint/use-unknown-in-catch-callback-variable': 'off',
+      '@typescript-eslint/no-meaningless-void-operator': 'off',
     },
   },
 );

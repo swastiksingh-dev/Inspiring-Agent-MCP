@@ -167,6 +167,9 @@ export async function handleUpload(
         code: appError.code,
         message: appError.message,
       });
+      // A file part must be drained even when validation fails before pipeline():
+      // @fastify/multipart cannot end the iterator otherwise, hanging the request.
+      part.file?.resume();
       if (tmp) await removeWithRetry(tmp);
     }
   }

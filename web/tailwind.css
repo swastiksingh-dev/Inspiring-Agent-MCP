@@ -1,0 +1,308 @@
+@import 'tailwindcss';
+
+/* DESIGN_SYSTEM.md §1 — exact tokens. Dark is the hero theme. */
+@theme {
+  --color-bg: #0b0b0c;
+  --color-surface: #141414;
+  --color-raised: #1b1b1c;
+  --color-border: #262626;
+  --color-text: #ededed;
+  --color-muted: #8a8a8a;
+  --color-accent: #e8805f;
+  --color-accent-2: #3e6fb0;
+  --color-success: #5fbf8f;
+  --color-danger: #e5604d;
+  --color-warning: #e8b45f;
+
+  --font-mono: 'Geist Mono', 'JetBrains Mono', ui-monospace, monospace;
+  --font-sans: 'Inter', system-ui, sans-serif;
+
+  --radius-card: 14px;
+  --radius-control: 10px;
+  --radius-chip: 999px;
+  --radius-dialog: 16px;
+  --radius-thumb: 10px;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    --shadow-card: 0 1px 0 rgb(255 255 255 / 4%) inset, 0 8px 24px rgb(0 0 0 / 40%);
+    --shadow-glow: 0 0 0 1px rgb(232 128 95 / 35%), 0 8px 32px rgb(232 128 95 / 12%);
+    --texture-opacity: 1;
+  }
+
+  [data-theme='light'] {
+    color-scheme: light;
+    --color-bg: #f7f7f5;
+    --color-surface: #ffffff;
+    --color-raised: #ffffff;
+    --color-border: #e5e5e0;
+    --color-text: #1a1a1a;
+    --color-muted: #6b6b6b;
+    --color-accent: #c85a3a;
+    --texture-opacity: 0.5;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-bg);
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 24px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Dotted/dither texture — 24px grid, 4% opacity, never fights text. */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    opacity: var(--texture-opacity);
+    background-image: radial-gradient(circle, rgb(255 255 255 / 4%) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+
+  [data-theme='light'] body::before {
+    background-image: radial-gradient(circle, rgb(0 0 0 / 4%) 1px, transparent 1px);
+  }
+
+  :where(button, a, input, textarea, select, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+
+  ::selection {
+    background: rgb(232 128 95 / 30%);
+    color: var(--color-text);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--color-bg);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-border);
+    border: 2px solid var(--color-bg);
+    border-radius: 999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--color-muted);
+  }
+}
+
+@utility panel {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+@utility mono-label {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+@utility menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 6px;
+  padding: 7px 8px;
+  font-size: 13px;
+  color: var(--color-text);
+  cursor: pointer;
+  outline: none;
+}
+
+.menu-item[data-highlighted] {
+  background: rgb(232 128 95 / 15%);
+}
+
+@keyframes iam-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes iam-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.8);
+  }
+}
+
+.iam-shimmer {
+  background: linear-gradient(
+    100deg,
+    transparent 20%,
+    rgb(232 128 95 / 14%) 45%,
+    transparent 70%
+  );
+  background-size: 200% 100%;
+  animation: iam-shimmer 1.6s linear infinite;
+}
+
+.iam-pulse-dot {
+  animation: iam-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes iam-blink {
+  0%,
+  90%,
+  100% {
+    background-position-x: 0%;
+  }
+  92%,
+  96% {
+    background-position-x: 25%;
+  }
+}
+
+@keyframes iam-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.iam-blink {
+  animation: iam-blink 4s steps(1, end) infinite;
+}
+
+.iam-bob {
+  animation: iam-bob 3s ease-in-out infinite;
+}
+
+@keyframes iam-orbit {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.18;
+  }
+  50% {
+    transform: translate3d(0, -20px, 0) scale(1.35);
+    opacity: 0.6;
+  }
+}
+
+@keyframes iam-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.onboard-particle {
+  animation: iam-orbit 6s ease-in-out infinite;
+}
+
+.onboard-ring {
+  animation: iam-spin 22s linear infinite;
+}
+
+.ascii-empty {
+  background-image: radial-gradient(circle, rgb(232 128 95 / 10%) 1px, transparent 1px);
+  background-size: 18px 18px;
+  mask-image: radial-gradient(ellipse at center, black, transparent 70%);
+}
+
+.ascii-band {
+  background-image: radial-gradient(circle, rgb(232 128 95 / 16%) 1px, transparent 1px);
+  background-size: 14px 14px;
+  mask-image: linear-gradient(to right, black, transparent 85%);
+}
+
+@keyframes iam-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes iam-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -46%);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%);
+  }
+}
+
+@keyframes iam-toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.dialog-overlay[data-state='open'] {
+  animation: iam-fade-in 160ms ease-out;
+}
+
+.dialog-content[data-state='open'] {
+  animation: iam-dialog-in 220ms ease-out;
+}
+
+.toast-root[data-state='open'] {
+  animation: iam-toast-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Motion design §4 — both sources kill non-essential motion. */
+[data-motion='reduced'] *,
+[data-motion='reduced'] *::before,
+[data-motion='reduced'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}

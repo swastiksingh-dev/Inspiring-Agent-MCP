@@ -1,5 +1,6 @@
 import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { AppError, type CoreContext } from '../types.js';
 import { safeJoin } from '../core/paths.js';
@@ -11,6 +12,15 @@ const MIME: Record<string, string> = {
   '.webp': 'image/webp',
   '.gif': 'image/gif',
   '.avif': 'image/avif',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.json': 'application/json; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
   '.mov': 'video/quicktime',
@@ -20,32 +30,58 @@ const MIME: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-const PLACEHOLDER = `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Inspiring Agent MCP</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'">
-</head>
-<body style="background:#0B0B0C;color:#EDEDED;font-family:monospace;display:grid;place-items:center;height:100vh;margin:0">
-  <main>
-    <h1>Inspiring Agent MCP</h1>
-    <p>Give your AI agent taste.</p>
-    <p>The dashboard is not built yet (Session 2). The server and MCP endpoint are ready.</p>
-    <p><a href="/api/health" style="color:#E8805F">Check server health</a> · <code>POST /mcp</code></p>
-  </main>
-</body>
-</html>
-`;
+// Same path from src/server/static.ts (tsx) and dist/server/static.js (built).
+const DIST = fileURLToPath(new URL('../../web/dist/', import.meta.url));
+const CSP = [
+  "default-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self' https://registry.npmjs.org",
+  "script-src 'self'",
+  "media-src 'self' blob:",
+  "worker-src 'self' blob:",
+].join('; ');
+
+async function serveBuilt(filePath: string, reply: import('fastify').FastifyReply): Promise<unknown> {
+  const stat = await fs.stat(filePath).catch(() => null);
+  if (!stat?.isFile()) throw new AppError('NOT_FOUND', 404, 'File not found.');
+  const mime = MIME[path.extname(filePath).toLowerCase()];
+  if (mime) reply.type(mime);
+  reply.header('X-Content-Type-Options', 'nosniff');
+  return reply.send(createReadStream(filePath));
+}
 
 export function registerStatic(app: FastifyInstance, ctx: CoreContext): void {
   app.get('/', async (_request, reply) => {
-    reply.header(
-      'Content-Security-Policy',
-      "default-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'",
-    );
-    reply.type('text/html; charset=utf-8').send(PLACEHOLDER);
+    reply.header('Content-Security-Policy', CSP);
+    const index = path.join(DIST, 'index.html');
+    const stat = await fs.stat(index).catch(() => null);
+    if (!stat?.isFile()) {
+      reply.type('text/html; charset=utf-8');
+      return reply.send(
+        '<!doctype html><html><body style="background:#0B0B0C;color:#EDEDED;font-family:monospace;padding:2rem"><h1>Inspiring Agent MCP</h1><p>Dashboard build missing — run <code>npm run build:web</code>.</p></body></html>',
+      );
+    }
+    reply.type('text/html; charset=utf-8');
+    return reply.send(createReadStream(index));
+  });
+
+  // Built assets + SPA fallback. API/MCP/files routes are registered separately.
+  app.get('/*', async (request, reply) => {
+    const raw = (request.params as { '*'?: string })['*'] ?? '';
+    if (raw.split('/').some((segment) => segment.startsWith('.'))) {
+      throw new AppError('NOT_FOUND', 404, 'File not found.');
+    }
+    if (/^(api|mcp|files)(\/|$)/.test(raw)) {
+      throw new AppError('NOT_FOUND', 404, `No route for ${request.method} ${request.url}.`);
+    }
+    reply.header('Content-Security-Policy', CSP);
+    const candidate = safeJoin(DIST, raw);
+    const stat = await fs.stat(candidate).catch(() => null);
+    if (stat?.isFile()) return serveBuilt(candidate, reply);
+    reply.type('text/html; charset=utf-8');
+    return reply.send(createReadStream(path.join(DIST, 'index.html')));
   });
 
   app.get('/files/*', async (request, reply) => {
@@ -54,11 +90,12 @@ export function registerStatic(app: FastifyInstance, ctx: CoreContext): void {
       throw new AppError('NOT_FOUND', 404, 'File not found.');
     }
     const file = safeJoin(ctx.config.homeDir, raw);
-    const mime = MIME[path.extname(file).toLowerCase()];
-    if (!mime) throw new AppError('UNSUPPORTED_MEDIA', 415, 'File type is not served.');
+    const ext = path.extname(file).toLowerCase();
+    const mediaMime = MIME[ext];
+    if (!mediaMime) throw new AppError('UNSUPPORTED_MEDIA', 415, 'File type is not served.');
     const stat = await fs.stat(file).catch(() => null);
     if (!stat?.isFile()) throw new AppError('NOT_FOUND', 404, 'File not found.');
-    reply.header('Content-Type', mime);
+    reply.header('Content-Type', mediaMime);
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Content-Disposition', 'inline');
     if (file.includes('.analysis'))

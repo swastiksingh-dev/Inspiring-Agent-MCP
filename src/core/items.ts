@@ -184,7 +184,12 @@ function toSummary(item: Item): ItemSummary {
     status: item.status,
     createdBy: item.createdBy,
     agentName: item.agentName,
-    thumbnailPath: item.filePath ? `${item.filePath}.analysis/thumb.jpg` : null,
+    // Notes/links/PDFs never get a generated thumbnail — advertising one
+    // makes the dashboard request a missing /files/* URL (console 404).
+    thumbnailPath:
+      item.filePath && ['video', 'image', 'gif'].includes(item.type)
+        ? `${item.filePath}.analysis/thumb.jpg`
+        : null,
     width: item.width,
     height: item.height,
     durationSec: item.durationSec,
@@ -272,10 +277,7 @@ export async function getItemDetail(
   }));
   const folder = item.folderId ? getFolderById(ctx.db, item.folderId) : null;
   return {
-    id: item.id,
-    type: item.type,
-    title: item.title,
-    description: item.description,
+    ...toSummary(item),
     whyILike: item.whyILike,
     tags: item.tags,
     rating: item.rating,

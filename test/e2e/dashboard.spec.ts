@@ -1,0 +1,97 @@
+import { expect, test } from '@playwright/test';
+import path from 'node:path';
+import { createInboxItem } from './helpers.js';
+
+const fixture = path.resolve('test/fixtures/sample.jpg');
+const suffix = Date.now().toString(36);
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('iam-onboarded', '1'));
+});
+
+test('onboarding: creates starter folders and finishes', async ({ page }) => {
+  await page.goto('/onboarding');
+  await expect(page.getByRole('heading', { name: /Name your first categories/ })).toBeVisible();
+  await page.getByRole('main').getByRole('button', { name: /Motion/ }).click();
+  await page.getByRole('button', { name: /Continue/ }).click();
+  await expect(page.getByRole('heading', { name: /Add your first reference/ })).toBeVisible();
+  await page.getByRole('button', { name: /Continue/ }).click();
+  await expect(page.getByRole('heading', { name: 'Connect your agent' })).toBeVisible();
+  await page.getByRole('button', { name: /Done/ }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('link', { name: /Motion/ })).toBeVisible();
+});
+
+test('create folder from the sidebar', async ({ page }) => {
+  const name = `E2E Folder ${suffix}`;
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Create folder' }).click();
+  const input = page.getByRole('textbox', { name: 'New folder name' });
+  await input.fill(name);
+  await input.press('Enter');
+  await expect(page.getByRole('link', { name: new RegExp(name) })).toBeVisible({ timeout: 10_000 });
+});
+
+test('upload a file through the dialog', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Upload', exact: true }).first().click();
+  await expect(page.getByRole('dialog', { name: 'Upload references' })).toBeVisible();
+  await page.getByTestId('upload-input').setInputFiles(fixture);
+  await page.getByRole('button', { name: /Upload 1 file/ }).click();
+  await expect(page.getByText(/reference added/).first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('edit taste.md with autosave and verify persistence', async ({ page }) => {
+  await page.goto('/');
+  const folder = page.getByRole('link', { name: /Launch Videos/ }).first();
+  if (await folder.count()) await folder.click();
+  else {
+    await page.getByRole('button', { name: 'Create folder' }).click();
+    const input = page.getByRole('textbox', { name: 'New folder name' });
+    await input.fill(`Taste ${suffix}`);
+    await input.press('Enter');
+    await expect(page.getByRole('link', { name: new RegExp(`Taste ${suffix}`) })).toBeVisible();
+    await page.getByRole('link', { name: new RegExp(`Taste ${suffix}`) }).click();
+  }
+  const editor = page.getByTestId('taste-editor');
+  await expect(editor).toBeVisible();
+  const text = `# E2E Taste ${suffix}\n\n## What I like here\n- Bold type\n`;
+  await editor.fill(text);
+  await expect(page.getByText(/Last saved/)).toBeVisible({ timeout: 10_000 });
+  await page.waitForTimeout(1200);
+  await page.reload();
+  await expect(page.getByTestId('taste-editor')).toHaveValue(text);
+});
+
+test('approve an inbox item from the queue', async ({ page }) => {
+  const title = `E2E Agent Save ${suffix}`;
+  await createInboxItem(title);
+  await page.goto('/inbox');
+  await expect(page.getByText(title)).toBeVisible();
+  await page.getByRole('button', { name: /Approve/ }).first().click();
+  await expect(page.getByText(title)).toHaveCount(0, { timeout: 10_000 });
+});
+
+test('keyboard shortcuts: / focuses search and K opens palette', async ({ page }) => {
+  await page.goto('/');
+  await page.keyboard.press('/');
+  await expect(page.getByRole('searchbox', { name: 'Search library' })).toBeFocused();
+  await page.locator('body').click({ position: { x: 5, y: 400 } });
+  await page.keyboard.press('k');
+  await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Command palette' })).toHaveCount(0);
+});
+
+test('no console errors across the shell', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(`${message.text()} @ ${message.location().url}`);
+  });
+  for (const route of ['/', '/inbox', '/moodboards', '/activity', '/settings']) {
+    await page.goto(route);
+    await page.waitForLoadState('networkidle');
+  }
+  expect(errors).toEqual([]);
+});

@@ -2,6 +2,9 @@ node_modules/
 dist/
 coverage/
 web/dist/
+.playwright-mcp/
+test-results/
+playwright-report/
 *.db
 *.db-shm
 *.db-wal

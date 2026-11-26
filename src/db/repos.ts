@@ -621,7 +621,8 @@ export function removeBoardItem(db: Database, boardId: string, itemId: string): 
 export function listBoardItems(db: Database, boardId: string): MoodboardItem[] {
   return db
     .prepare(
-      `SELECT mi.item_id, mi.note, mi.sort_order, i.title, i.type, i.file_path
+      `SELECT mi.item_id AS itemId, mi.note, mi.sort_order AS sortOrder,
+              i.title, i.type, i.file_path AS filePath
        FROM moodboard_items mi JOIN items i ON i.id = mi.item_id
        WHERE mi.moodboard_id = ? ORDER BY mi.sort_order ASC`,
     )

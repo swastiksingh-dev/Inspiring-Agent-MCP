@@ -47,7 +47,12 @@ export function getBoardDetail(ctx: CoreContext, id: string): Record<string, unk
     title: item.title,
     type: item.type,
     note: item.note,
-    thumbnailPath: item.filePath ? `${item.filePath}.analysis/thumb.jpg` : null,
+    thumbnailPath:
+      item.filePath &&
+      item.type !== undefined &&
+      ['video', 'image', 'gif'].includes(item.type)
+        ? `${item.filePath}.analysis/thumb.jpg`
+        : null,
     filePath: item.filePath,
   }));
   return { id: board.id, name: board.name, description: board.description, items };
