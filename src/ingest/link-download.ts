@@ -83,7 +83,7 @@ export async function ensureDownloader(ctx: CoreContext): Promise<string> {
 export async function updateDownloader(ctx: CoreContext): Promise<{ version: string }> {
   await fs.mkdir(ctx.config.toolsDir, { recursive: true });
   const response = await fetch(`${RELEASE}${binaryName()}`, {
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(120_000),
   });
   if (!response.ok || !response.body) {
     throw new AppError('INTERNAL', 500, 'Could not download the update. Upload the file instead.');
@@ -160,6 +160,47 @@ async function extractMediaUrl(rawUrl: string): Promise<string | null> {
     }
   } catch {
     return null;
+  }
+  return null;
+}
+
+/** Find the real MP4 for an X/Twitter video without an external binary. */
+async function extractXVideo(rawUrl: string): Promise<string | null> {
+  const id = /\/status\/(\d+)/.exec(new URL(rawUrl).pathname)?.[1];
+  if (!id) return null;
+  const providers = [
+    `https://cdn.syndication.twimg.com/tweet-result?id=${id}&lang=en`,
+    `https://api.fxtwitter.com/i/status/${id}`,
+    `https://api.vxtwitter.com/i/status/${id}`,
+  ];
+  for (const provider of providers) {
+    try {
+      const response = await fetch(provider, {
+        headers: { 'user-agent': 'Mozilla/5.0 (compatible; InspiringAgent/1.0)' },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!response.ok) continue;
+      const json = (await response.json()) as Record<string, unknown>;
+      const tweet = (json.tweet ?? json) as Record<string, unknown>;
+      const variants: Array<{ url?: unknown; bitrate?: unknown }> = [
+        ...((tweet.video as { variants?: Array<{ url?: unknown; bitrate?: unknown }> } | undefined)
+          ?.variants ?? []),
+        ...((tweet.mediaDetails as Array<{ video_info?: { variants?: Array<{ url?: unknown; bitrate?: unknown }> } }> | undefined) ?? [])
+          .flatMap((media) => media?.video_info?.variants ?? []),
+        ...((tweet.media as { videos?: Array<{ url?: unknown; bitrate?: unknown }> } | undefined)
+          ?.videos ?? []),
+      ];
+      const mp4 = variants
+        .filter((variant) => typeof variant.url === 'string' && variant.url.includes('.mp4'))
+        .sort((a, b) => Number(b.bitrate ?? 0) - Number(a.bitrate ?? 0))[0];
+      if (typeof mp4?.url === 'string') {
+        const resolved = new URL(mp4.url.replace(/\\\//g, '/'));
+        assertSafeUrl(resolved.toString());
+        return resolved.toString();
+      }
+    } catch {
+      // Try the next provider.
+    }
   }
   return null;
 }
@@ -400,8 +441,16 @@ export function downloadLink(
         await downloadYouTube(ctx, deps, jobId, rawUrl);
         return;
       }
-      // Pinterest and X expose the original image in page metadata; prefer
-      // that path so they work even when yt-dlp cannot be fetched.
+      if (platform === 'x') {
+        const media = await extractXVideo(rawUrl);
+        if (media) {
+          triedDirect = true;
+          await downloadDirect(ctx, deps, jobId, media, new URL(media), rawUrl);
+          return;
+        }
+      }
+      // Pinterest and other sites expose the original image in page metadata;
+      // prefer that path so they work even when yt-dlp cannot be fetched.
       if (!['vimeo', 'tiktok'].includes(platform)) {
         const media = await extractMediaUrl(rawUrl);
         if (media) {
@@ -416,8 +465,9 @@ export function downloadLink(
       const template = safeJoin(targetDir, `${base}.%(ext)s`);
       const result = await run(binary, [
         '--no-playlist',
-        '-f',
-        'best[ext=mp4]/best',
+        ...(platform === 'x'
+          ? ['-f', 'bv*+ba/b', '--merge-output-format', 'mp4']
+          : ['-f', 'best[ext=mp4]/best']),
         '-o',
         template,
         '--print',

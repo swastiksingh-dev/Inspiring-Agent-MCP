@@ -7,7 +7,7 @@ import { useSettings } from '../api/hooks.js';
 import { fileUrl } from '../assets.js';
 import { useMotionPreference } from '../motion/useReducedMotion.js';
 import { card } from '../motion/variants.js';
-import { Badge, Chip } from './ui/Chips.js';
+import { Badge } from './ui/Chips.js';
 import {
   CARD_CLASS,
   CardContent,
@@ -153,11 +153,15 @@ export function ItemCard({ item, onOpen, animate = true }: Props) {
         </CardFooter>
       </CardHeader>
 
-      <CardContent>
-        <div className="flex h-[22px] items-center gap-1 overflow-hidden">
+      <CardContent className="gap-1.5">
+        <div className="flex min-h-[24px] items-center gap-1 overflow-hidden">
           {item.tags.length > 0 ? (
             <>
-              {item.tags.slice(0, 2).map((tag) => <Chip key={tag}>{tag}</Chip>)}
+              {item.tags.slice(0, 2).map((tag) => (
+                <Badge key={tag} tone="neutral" className="max-w-[92px]">
+                  <span className="min-w-0 truncate">{tag}</span>
+                </Badge>
+              ))}
               {item.tags.length > 2 ? <Badge tone="accent">+{item.tags.length - 2}</Badge> : null}
             </>
           ) : (
