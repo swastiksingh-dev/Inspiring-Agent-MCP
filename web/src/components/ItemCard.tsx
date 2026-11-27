@@ -56,7 +56,7 @@ export function ItemCard({ item, onOpen, animate = true }: Props) {
       initial={animate && !reduced ? 'hidden' : false}
       animate="visible"
       whileHover={!reduced ? 'hover' : undefined}
-      className="group relative overflow-hidden rounded-[var(--radius-card)] border border-border bg-surface p-2.5"
+      className="group relative break-inside-avoid overflow-hidden rounded-[var(--radius-card)] border border-border bg-surface p-2.5"
       onMouseEnter={() => setHovering(true)}
       onMouseLeave={() => {
         setHovering(false);

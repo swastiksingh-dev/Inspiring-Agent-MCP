@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { createJSONStorage, persist } from 'zustand/middleware';
 
 export interface Toast {
   id: string;
@@ -49,9 +50,10 @@ interface UiState {
 
 let toastSequence = 0;
 
-export const useUiStore = create<UiState>((set) => ({
-  sidebarCollapsed:
-    typeof localStorage !== 'undefined' && localStorage.getItem('iam-sidebar-collapsed') === '1',
+export const useUiStore = create<UiState>()(
+  persist(
+    (set) => ({
+  sidebarCollapsed: false,
   drawerOpen: false,
   paletteOpen: false,
   shortcutsOpen: false,
@@ -68,12 +70,7 @@ export const useUiStore = create<UiState>((set) => ({
   uploadOpen: false,
   uploadFolderId: null,
   toasts: [],
-  toggleSidebar: () =>
-    set((state) => {
-      const next = !state.sidebarCollapsed;
-      localStorage.setItem('iam-sidebar-collapsed', next ? '1' : '0');
-      return { sidebarCollapsed: next };
-    }),
+  toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
   setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
@@ -95,7 +92,23 @@ export const useUiStore = create<UiState>((set) => ({
       toasts: [...state.toasts.slice(-3), { ...toast, id: `toast-${toastSequence++}` }],
     })),
   dismissToast: (id) => set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) })),
-}));
+    }),
+    {
+      name: 'iam-ui-prefs',
+      storage: createJSONStorage(() => localStorage),
+      // Server data and transient UI (dialogs, toasts, drawer) stay in memory.
+      partialize: (state) => ({
+        sidebarCollapsed: state.sidebarCollapsed,
+        viewMode: state.viewMode,
+        filterType: state.filterType,
+        minRating: state.minRating,
+        filterTag: state.filterTag,
+        sortBy: state.sortBy,
+        createdByFilter: state.createdByFilter,
+      }),
+    },
+  ),
+);
 
 /** True when either the OS preference or the in-app toggle disables motion. */
 export function motionDisabled(reducedMotion: boolean): boolean {

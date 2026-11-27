@@ -1,4 +1,4 @@
-import { Inbox, LayoutGrid, List, Menu, Search, SlidersHorizontal, Upload } from 'lucide-react';
+import { ArrowDownUp, Inbox, LayoutGrid, List, Menu, Search, SlidersHorizontal, Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useInbox } from '../api/hooks.js';
@@ -7,6 +7,13 @@ import { Button } from './ui/Button.js';
 import { Tooltip } from './ui/Tooltip.js';
 
 const TYPES = ['video', 'image', 'gif', 'pdf', 'note', 'link'] as const;
+const SORT_ORDER = ['newest', 'rating', 'mostUsed', 'agentFirst'] as const;
+const SORT_LABEL: Record<(typeof SORT_ORDER)[number], string> = {
+  newest: 'Newest',
+  rating: 'Rating',
+  mostUsed: 'Most used',
+  agentFirst: 'Agent first',
+};
 
 export function Topbar({ folderId }: { folderId?: string }) {
   const navigate = useNavigate();
@@ -92,6 +99,20 @@ export function Topbar({ folderId }: { folderId?: string }) {
       </div>
 
       <div className="hidden items-center gap-1 xl:flex">
+        <Tooltip label={`Sort by: ${SORT_LABEL[sortBy]} (click for next)`}>
+          <Button
+            variant="ghost"
+            size="sm"
+            iconOnly
+            aria-label={`Sort by: ${SORT_LABEL[sortBy]}`}
+            onClick={() => {
+              const index = SORT_ORDER.indexOf(sortBy);
+              setSortBy(SORT_ORDER[(index + 1) % SORT_ORDER.length] ?? 'newest');
+            }}
+          >
+            <ArrowDownUp size={16} className={sortBy !== 'newest' ? 'text-accent' : ''} />
+          </Button>
+        </Tooltip>
         <Tooltip label="Toggle filters">
           <Button
             variant={filtersActive ? 'secondary' : 'ghost'}

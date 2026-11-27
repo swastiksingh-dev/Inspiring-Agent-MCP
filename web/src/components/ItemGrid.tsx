@@ -78,6 +78,23 @@ export function ItemGrid({
     );
   }
 
+  if (mode === 'masonry') {
+    return (
+      <motion.div
+        data-testid="item-grid"
+        key={items.map((item) => item.id).join('|').slice(0, 120)}
+        variants={gridStagger}
+        initial={reduced ? false : 'hidden'}
+        animate="visible"
+        className="columns-2 gap-3 md:columns-3 lg:columns-4 2xl:columns-5 [&>article]:mb-3"
+      >
+        {items.map((item, index) => (
+          <ItemCard key={item.id} item={item} onOpen={onOpen} animate={index < 12} />
+        ))}
+      </motion.div>
+    );
+  }
+
   return (
     <div data-testid="item-grid">
       <motion.div
@@ -85,11 +102,7 @@ export function ItemGrid({
         variants={gridStagger}
         initial={reduced ? false : 'hidden'}
         animate="visible"
-        className={
-          mode === 'masonry'
-            ? 'grid grid-cols-2 items-start gap-3 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5'
-            : 'grid grid-cols-2 items-start gap-3 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6'
-        }
+        className="grid grid-cols-2 items-start gap-3 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6"
       >
         {visible.map((item) => (
           <ItemCard key={item.id} item={item} onOpen={onOpen} />
