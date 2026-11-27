@@ -50,6 +50,11 @@ import {
 } from '../core/moodboards.js';
 import { getUsageHistory, setUsageOutcome } from '../core/usage.js';
 import { handleUpload } from '../ingest/upload.js';
+import {
+  downloadLink,
+  downloaderStatus,
+  updateDownloader,
+} from '../ingest/link-download.js';
 import { AppError } from '../types.js';
 import type { AppDeps } from './app.js';
 import { paginationSchema } from './guards.js';
@@ -89,6 +94,8 @@ export function registerRoutes(app: FastifyInstance, deps: AppDeps): void {
         autoApproveFolderId: z.string().nullable().optional(),
         theme: z.enum(['dark', 'light']).optional(),
         reducedMotion: z.boolean().optional(),
+        hideAgentBadge: z.boolean().optional(),
+        linksEnabled: z.boolean().optional(),
       })
       .parse(request.body);
     const keys: Record<string, string> = {
@@ -97,6 +104,8 @@ export function registerRoutes(app: FastifyInstance, deps: AppDeps): void {
       autoApproveFolderId: 'auto_approve_folder_id',
       theme: 'theme',
       reducedMotion: 'reduced_motion',
+      hideAgentBadge: 'hide_agent_badge',
+      linksEnabled: 'links_enabled',
     };
     for (const [key, column] of Object.entries(keys)) {
       const value = body[key as keyof typeof body];
@@ -391,15 +400,21 @@ export function registerRoutes(app: FastifyInstance, deps: AppDeps): void {
     return reply.code(204).send();
   });
 
-  // Link download is Session 3; the endpoint exists with an actionable message.
-  const linkUnavailable = async (): Promise<never> => {
-    throw new AppError(
-      'NOT_IMPLEMENTED',
-      501,
-      'Link downloading ships in a later release. Upload the file instead.',
-    );
-  };
-  app.post('/api/links', linkUnavailable);
-  app.get('/api/links/downloader', async () => ({ installed: false, version: null, path: null }));
-  app.post('/api/links/downloader/update', linkUnavailable);
+  app.post('/api/links', async (request, reply) => {
+    const { url, folderId } = z
+      .object({ url: z.string().url(), folderId: z.string().min(1) })
+      .parse(request.body);
+    const settings = getSettings(ctx.db, ctx.config.homeDir);
+    if (!settings.linksEnabled) {
+      throw new AppError(
+        'VALIDATION_ERROR',
+        400,
+        'Link downloads are turned off in Settings. Enable them before pasting a link.',
+      );
+    }
+    const jobId = downloadLink(ctx, queue, url, folderId);
+    return reply.code(202).send({ jobId });
+  });
+  app.get('/api/links/downloader', async () => downloaderStatus(ctx));
+  app.post('/api/links/downloader/update', async () => updateDownloader(ctx));
 }

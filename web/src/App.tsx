@@ -7,6 +7,7 @@ import { BottomNav } from './components/BottomNav.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { Dialog } from './components/ui/Dialog.js';
 import { ErrorBoundary } from './components/ui/ErrorBoundary.js';
+import { LinkProgressStack } from './components/LinkProgressStack.js';
 import { Sidebar } from './components/Sidebar.js';
 import { Topbar } from './components/Topbar.js';
 import { ToastStack } from './components/ui/Toast.js';
@@ -181,6 +182,7 @@ export function App() {
       </Dialog>
       <CommandPalette />
       <ToastStack />
+      <LinkProgressStack />
       <UploadDropzone />
     </div>
   );

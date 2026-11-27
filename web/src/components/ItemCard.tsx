@@ -3,12 +3,14 @@ import { motion } from 'framer-motion';
 import { Bot, FileText, Film, Image as ImageIcon, Link2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type ItemSummary } from '../api/client.js';
+import { useSettings } from '../api/hooks.js';
 import { fileUrl } from '../assets.js';
 import { useMotionPreference } from '../motion/useReducedMotion.js';
 import { card } from '../motion/variants.js';
 import { Badge, Chip } from './ui/Chips.js';
 import { Stars } from './ui/Stars.js';
 import { Thumb } from './ui/Thumb.js';
+import { PlatformBadge } from './ui/PlatformBadge.js';
 
 const ICON = {
   video: Film,
@@ -27,6 +29,7 @@ interface Props {
 
 export function ItemCard({ item, onOpen, animate = true }: Props) {
   const reduced = useMotionPreference();
+  const settings = useSettings();
   const [hovering, setHovering] = useState(false);
   const [frame, setFrame] = useState(0);
   const Icon = ICON[item.type];
@@ -85,11 +88,18 @@ export function ItemCard({ item, onOpen, animate = true }: Props) {
                 <Icon size={28} strokeWidth={1.4} />
               </div>
             )}
-            {item.createdBy === 'agent' ? (
-              <span className="absolute left-2 top-2 z-10 flex items-center gap-1 rounded bg-accent-2/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-bg">
-                <Bot size={11} /> agent
-              </span>
-            ) : null}
+            <span className="absolute left-2 top-2 z-10 flex items-center gap-1.5">
+              {item.sourceUrl ? (
+                <span className="rounded bg-bg/85 p-0.5 shadow">
+                  <PlatformBadge url={item.sourceUrl} />
+                </span>
+              ) : null}
+              {item.createdBy === 'agent' && !settings.data?.hideAgentBadge ? (
+                <span className="flex items-center gap-1 rounded bg-accent-2/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-bg">
+                  <Bot size={11} /> agent
+                </span>
+              ) : null}
+            </span>
             {(item.analysisStatus === 'pending' || item.analysisStatus === 'running') && (
               <div className="absolute inset-0 flex items-end">
                 <div className="iam-shimmer absolute inset-0" />

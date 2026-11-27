@@ -251,6 +251,7 @@ function toSummary(item: import('../types.js').Item): ItemSummary {
     type: item.type,
     title: item.title,
     description: item.description,
+    sourceUrl: item.sourceUrl,
     tags: item.tags,
     rating: item.rating,
     status: item.status,

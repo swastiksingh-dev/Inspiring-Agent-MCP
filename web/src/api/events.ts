@@ -23,6 +23,9 @@ const EVENTS = [
   'inbox.received',
   'usage.logged',
   'moodboard.changed',
+  'link.progress',
+  'link.completed',
+  'link.failed',
   'backup.completed',
   'rescan.completed',
 ] as const;
@@ -44,6 +47,7 @@ export function setEventsPaused(value: boolean): void {
 function invalidate(qc: QueryClient, type: string, payload: Record<string, unknown>): void {
   const id = typeof payload.id === 'string' ? payload.id : undefined;
   const itemId = typeof payload.itemId === 'string' ? payload.itemId : id;
+  const jobId = typeof payload.jobId === 'string' ? payload.jobId : id;
   switch (type) {
     case 'item.created':
     case 'item.updated':
@@ -79,6 +83,33 @@ function invalidate(qc: QueryClient, type: string, payload: Record<string, unkno
     case 'moodboard.changed':
       void qc.invalidateQueries({ queryKey: keys.boards });
       if (id) void qc.invalidateQueries({ queryKey: keys.board(id) });
+      break;
+    case 'link.progress':
+      if (jobId) {
+        const percent = typeof payload.percent === 'number' ? payload.percent : 0;
+        useUiStore.getState().upsertLinkDownload({
+          jobId,
+          url: typeof payload.url === 'string' ? payload.url : '',
+          percent,
+          status: 'downloading',
+        });
+      }
+      break;
+    case 'link.completed':
+      if (jobId) {
+        useUiStore.getState().upsertLinkDownload({ jobId, percent: 100, status: 'done' });
+        window.setTimeout(() => useUiStore.getState().removeLinkDownload(jobId), 3000);
+      }
+      void qc.invalidateQueries({ queryKey: keys.items() });
+      void qc.invalidateQueries({ queryKey: keys.inbox });
+      void qc.invalidateQueries({ queryKey: keys.folders });
+      break;
+    case 'link.failed':
+      if (jobId) {
+        useUiStore.getState().upsertLinkDownload({ jobId, status: 'failed' });
+        window.setTimeout(() => useUiStore.getState().removeLinkDownload(jobId), 5000);
+      }
+      void qc.invalidateQueries({ queryKey: keys.inbox });
       break;
     case 'backup.completed':
       void qc.invalidateQueries({ queryKey: keys.backups });

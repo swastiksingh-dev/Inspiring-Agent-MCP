@@ -166,6 +166,8 @@ export interface Settings {
   theme: 'dark' | 'light';
   reducedMotion: boolean;
   analysisConcurrency: number;
+  hideAgentBadge: boolean;
+  linksEnabled: boolean;
 }
 
 export interface CoreContext {
@@ -191,6 +193,7 @@ export interface ItemSummary {
   status: ItemStatus;
   createdBy: 'user' | 'agent';
   agentName: string | null;
+  sourceUrl: string | null;
   thumbnailPath: string | null;
   width: number | null;
   height: number | null;

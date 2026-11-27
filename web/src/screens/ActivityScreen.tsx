@@ -30,6 +30,12 @@ function describe(event: ActivityEvent): { actor: string; action: string; target
       return { actor: 'Library', action: 'updated taste', target: item };
     case 'moodboard.changed':
       return { actor: 'Library', action: 'changed a moodboard', target: item };
+    case 'link.progress':
+      return { actor: 'Downloader', action: 'is fetching a link', target: String(payload.url ?? '').slice(0, 40) };
+    case 'link.completed':
+      return { actor: 'Downloader', action: 'saved a link', target: String(payload.url ?? '').slice(0, 40) };
+    case 'link.failed':
+      return { actor: 'Downloader', action: 'could not fetch a link', target: String(payload.url ?? '').slice(0, 40) };
     default:
       return { actor: 'System', action: event.type.replace('.', ' '), target: item };
   }

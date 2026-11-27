@@ -10,7 +10,17 @@ export interface Toast {
   onAction?: () => void;
 }
 
+export interface LinkProgress {
+  jobId: string;
+  url: string;
+  percent: number;
+  status: 'downloading' | 'done' | 'failed';
+}
+
 interface UiState {
+  linkDownloads: LinkProgress[];
+  upsertLinkDownload: (entry: Partial<LinkProgress> & { jobId: string }) => void;
+  removeLinkDownload: (jobId: string) => void;
   sidebarCollapsed: boolean;
   drawerOpen: boolean;
   paletteOpen: boolean;
@@ -53,6 +63,22 @@ let toastSequence = 0;
 export const useUiStore = create<UiState>()(
   persist(
     (set) => ({
+  linkDownloads: [],
+  upsertLinkDownload: (entry) =>
+    set((state) => {
+      const existing = state.linkDownloads.find((item) => item.jobId === entry.jobId);
+      const merged: LinkProgress = {
+        ...(existing ?? { url: '', percent: 0, status: 'downloading' as const }),
+        ...entry,
+      };
+      return {
+        linkDownloads: existing
+          ? state.linkDownloads.map((item) => (item.jobId === entry.jobId ? merged : item))
+          : [...state.linkDownloads, merged],
+      };
+    }),
+  removeLinkDownload: (jobId) =>
+    set((state) => ({ linkDownloads: state.linkDownloads.filter((item) => item.jobId !== jobId) })),
   sidebarCollapsed: false,
   drawerOpen: false,
   paletteOpen: false,

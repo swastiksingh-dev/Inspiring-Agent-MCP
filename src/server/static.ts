@@ -35,7 +35,7 @@ const DIST = fileURLToPath(new URL('../../web/dist/', import.meta.url));
 const CSP = [
   "default-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  "img-src 'self' data: blob: https://raw.githubusercontent.com",
   "font-src 'self' data:",
   "connect-src 'self' https://registry.npmjs.org",
   "script-src 'self'",
@@ -98,8 +98,24 @@ export function registerStatic(app: FastifyInstance, ctx: CoreContext): void {
     reply.header('Content-Type', mediaMime);
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Content-Disposition', 'inline');
+    reply.header('Accept-Ranges', 'bytes');
     if (file.includes('.analysis'))
       reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+    const range = request.headers.range;
+    if (range) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+      const start = match?.[1] ? Number(match[1]) : 0;
+      const end = match?.[2] ? Number(match[2]) : stat.size - 1;
+      if (!match || !Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= stat.size) {
+        reply.header('Content-Range', `bytes */${stat.size}`);
+        return reply.code(416).send();
+      }
+      const safeEnd = Math.min(end, stat.size - 1);
+      reply.header('Content-Range', `bytes ${start}-${safeEnd}/${stat.size}`);
+      reply.header('Content-Length', safeEnd - start + 1);
+      return reply.code(206).send(createReadStream(file, { start, end: safeEnd }));
+    }
+    reply.header('Content-Length', stat.size);
     return reply.send(createReadStream(file));
   });
 }

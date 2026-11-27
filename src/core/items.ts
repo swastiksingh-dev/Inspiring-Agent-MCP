@@ -184,6 +184,7 @@ function toSummary(item: Item): ItemSummary {
     status: item.status,
     createdBy: item.createdBy,
     agentName: item.agentName,
+    sourceUrl: item.sourceUrl,
     // Notes/links/PDFs never get a generated thumbnail — advertising one
     // makes the dashboard request a missing /files/* URL (console 404).
     thumbnailPath:

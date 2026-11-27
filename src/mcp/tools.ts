@@ -478,6 +478,7 @@ function toSummaryLike(item: ReturnType<typeof listItems>[number]) {
     status: item.status,
     createdBy: item.createdBy,
     agentName: item.agentName,
+    sourceUrl: item.sourceUrl,
     thumbnailPath: item.filePath ? `${item.filePath}.analysis/thumb.jpg` : null,
     width: item.width,
     height: item.height,

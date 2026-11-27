@@ -32,10 +32,11 @@ export function Dialog({
       {trigger ? <RadixDialog.Trigger asChild>{trigger}</RadixDialog.Trigger> : null}
       <RadixDialog.Portal>
         <RadixDialog.Overlay className="dialog-overlay fixed inset-0 z-50 bg-black/60 backdrop-blur-sm" />
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4">
         <RadixDialog.Content
           onPointerDownOutside={dismissable ? undefined : (event) => event.preventDefault()}
           onInteractOutside={dismissable ? undefined : (event) => event.preventDefault()}
-          className={`dialog-content fixed left-1/2 top-1/2 z-50 w-[calc(100%-32px)] ${width} max-h-[calc(100vh-32px)] -translate-x-1/2 -translate-y-1/2 rounded-[var(--radius-dialog)] border border-border bg-raised p-6 shadow-2xl`}
+          className={`dialog-content pointer-events-auto w-full ${width} max-h-[calc(100vh-32px)] overflow-hidden rounded-[var(--radius-dialog)] border border-border bg-raised p-6 shadow-2xl`}
         >
           <div className="mb-5 flex items-start justify-between gap-4">
             <div>
@@ -57,6 +58,7 @@ export function Dialog({
           <div className="scrollbar-none max-h-[calc(100vh-220px)] overflow-y-auto">{children}</div>
           {footer ? <div className="mt-6 flex justify-end gap-2">{footer}</div> : null}
         </RadixDialog.Content>
+        </div>
       </RadixDialog.Portal>
     </RadixDialog.Root>
   );

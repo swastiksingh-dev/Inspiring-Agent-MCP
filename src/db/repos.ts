@@ -848,6 +848,8 @@ export function getSettings(db: Database, homeDir: string): Settings {
     theme: read('theme', 'dark'),
     reducedMotion: read('reduced_motion', false),
     analysisConcurrency: read('analysis_concurrency', 1),
+    hideAgentBadge: read('hide_agent_badge', false),
+    linksEnabled: read('links_enabled', true),
   };
 }
 

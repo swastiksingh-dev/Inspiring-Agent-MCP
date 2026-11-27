@@ -32,6 +32,7 @@
     "test:e2e": "npm run build:web && playwright test"
   },
   "dependencies": {
+    "@distube/ytdl-core": "^5.2.1",
     "@fastify/multipart": "^10.1.9",
     "@fontsource/geist-mono": "^5.3.0",
     "@fontsource/inter": "^5.3.0",

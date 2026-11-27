@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { FileUp, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { UploadResult } from '../api/client.js';
-import { useFolders } from '../api/hooks.js';
+import { useCreateLink, useFolders, useSettings } from '../api/hooks.js';
 import { useUiStore } from '../store.js';
 import { Button } from './ui/Button.js';
 import { Dialog } from './ui/Dialog.js';
@@ -62,8 +62,11 @@ export function UploadDropzone() {
   const pushToast = useUiStore((state) => state.pushToast);
   const qc = useQueryClient();
   const folders = useFolders(undefined, 10);
+  const settings = useSettings();
+  const createLink = useCreateLink();
   const inputRef = useRef<HTMLInputElement>(null);
   const [destination, setDestination] = useState<string | null>(null);
+  const [linkUrl, setLinkUrl] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [meta, setMeta] = useState<Meta>({ title: '', description: '', whyILike: '', tags: '', rating: null });
   const [, setProgress] = useState<Record<string, number>>({});
@@ -206,6 +209,61 @@ export function UploadDropzone() {
             {files.length ? `${files.length} file${files.length === 1 ? '' : 's'} selected` : 'Images, videos, GIFs, PDFs, notes'}
           </p>
         </label>
+
+        {settings.data?.linksEnabled !== false ? (
+          <div className="mt-4 rounded-[var(--radius-control)] border border-border bg-bg/40 p-3">
+            <p className="mono-label mb-2">Or paste a link</p>
+            <div className="flex gap-2">
+              <Input
+                type="url"
+                value={linkUrl}
+                onChange={(event) => setLinkUrl(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && linkUrl.trim() && destination) {
+                    void createLink
+                      .mutateAsync({ url: linkUrl.trim(), folderId: destination })
+                      .then(() => {
+                        setLinkUrl('');
+                        setOpen(false);
+                        pushToast({ title: 'Download started', message: 'It will appear in your library when finished.', tone: 'success' });
+                      })
+                      .catch((error: Error) =>
+                        pushToast({ title: 'Could not start download', message: error.message, tone: 'error' }),
+                      );
+                  }
+                }}
+                placeholder="https://youtube.com/watch?v=…"
+                aria-label="Link to download"
+              />
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!linkUrl.trim() || !destination || createLink.isPending}
+                loading={createLink.isPending}
+                onClick={() => {
+                  if (!destination) return;
+                  void createLink
+                    .mutateAsync({ url: linkUrl.trim(), folderId: destination })
+                    .then(() => {
+                      setLinkUrl('');
+                      setOpen(false);
+                      pushToast({ title: 'Download started', message: 'It will appear in your library when finished.', tone: 'success' });
+                    })
+                    .catch((error: Error) =>
+                      pushToast({ title: 'Could not start download', message: error.message, tone: 'error' }),
+                     );
+                 }}
+              >
+                Download
+              </Button>
+            </div>
+            <p className="mt-2 text-[11px] text-muted">
+              YouTube, X, Pinterest, Instagram and more — saved locally, then analysed.
+            </p>
+          </div>
+        ) : (
+          <p className="mt-4 text-[12px] text-muted">Link downloads are turned off in Settings.</p>
+        )}
 
         {files.length > 0 ? (
           <div className="mt-4 space-y-2" role="list" aria-label="Selected files">

@@ -37,6 +37,8 @@ export interface Settings {
   theme: 'dark' | 'light';
   reducedMotion: boolean;
   analysisConcurrency: number;
+  hideAgentBadge: boolean;
+  linksEnabled: boolean;
 }
 export interface Folder {
   id: string;
@@ -62,6 +64,7 @@ export interface ItemSummary {
   status: ItemStatus;
   createdBy: 'user' | 'agent';
   agentName: string | null;
+  sourceUrl: string | null;
   thumbnailPath: string | null;
   width: number | null;
   height: number | null;
@@ -239,6 +242,11 @@ export const api = {
   retryAnalysis: (id: string) =>
     request<{ jobId: string }>(`/items/${encodeURIComponent(id)}/retry-analysis`, json('POST')),
   upload: (form: FormData) => request<UploadResult>('/upload', { method: 'POST', body: form }),
+  createLink: (url: string, folderId: string) =>
+    request<{ jobId: string }>('/links', json('POST', { url, folderId })),
+  downloaderStatus: () =>
+    request<{ installed: boolean; version: string | null; path: string | null }>('/links/downloader'),
+  updateDownloader: () => request<{ version: string }>('/links/downloader/update', json('POST')),
 
   listInbox: (params: { limit?: number; offset?: number } = {}) =>
     request<Page<ItemSummary>>(`/inbox${query(params)}`),

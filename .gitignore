@@ -5,6 +5,7 @@ web/dist/
 .playwright-mcp/
 test-results/
 playwright-report/
+/docs/
 *.db
 *.db-shm
 *.db-wal
@@ -18,5 +19,4 @@ tools/
 .agents/
 AGENTS.md
 PRD.md
-README.md
 opencode.json.example

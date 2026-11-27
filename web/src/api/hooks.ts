@@ -144,6 +144,28 @@ export function useDeleteItem() {
   });
 }
 
+export const useDownloader = () =>
+  useQuery({ queryKey: ['downloader'], queryFn: api.downloaderStatus, staleTime: 60_000 });
+
+export function useUpdateDownloader() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: api.updateDownloader,
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['downloader'] }),
+  });
+}
+
+export function useCreateLink() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ url, folderId }: { url: string; folderId: string }) => api.createLink(url, folderId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.items() });
+      void qc.invalidateQueries({ queryKey: keys.folders });
+    },
+  });
+}
+
 export function useDeleteItemPermanently() {
   const qc = useQueryClient();
   return useMutation({

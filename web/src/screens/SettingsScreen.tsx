@@ -12,6 +12,8 @@ import {
   useDeleteTrash,
   useUpdateSettings,
   useMoveLibrary,
+  useDownloader,
+  useUpdateDownloader,
 } from '../api/hooks.js';
 import { checkForUpdates, type UpdateInfo } from '../api/updates.js';
 import { Button } from '../components/ui/Button.js';
@@ -68,6 +70,8 @@ export function SettingsScreen() {
   const [showMove, setShowMove] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [checking, setChecking] = useState(false);
+  const downloader = useDownloader();
+  const updateDownloader = useUpdateDownloader();
   const s = settings.data;
 
   const toastError = (error: unknown) => pushToast({ title: 'Something went wrong', message: (error as Error).message, tone: 'error' });
@@ -127,6 +131,19 @@ export function SettingsScreen() {
                 onChange={(id) => void update.mutateAsync({ autoApproveFolderId: id }).catch(toastError)} />
             </div>
           ) : null}
+          <label className="flex items-center gap-3 text-sm text-text">
+            <input type="checkbox" checked={s?.linksEnabled !== false}
+              onChange={(event) => void update.mutateAsync({ linksEnabled: event.target.checked }).catch(toastError)}
+              className="h-4 w-4 accent-[var(--color-accent)]" />
+            Enable link downloads
+            <span className="font-mono text-[11px] text-muted">paste a URL in the upload card</span>
+          </label>
+          <label className="flex items-center gap-3 text-sm text-text">
+            <input type="checkbox" checked={Boolean(s?.hideAgentBadge)}
+              onChange={(event) => void update.mutateAsync({ hideAgentBadge: event.target.checked }).catch(toastError)}
+              className="h-4 w-4 accent-[var(--color-accent)]" />
+            Hide the agent badge on cards
+          </label>
           <div className="flex flex-wrap gap-6">
             <label className="flex items-center gap-3 text-sm text-text">
               <input type="checkbox" checked={s?.theme === 'light'}
@@ -192,6 +209,33 @@ export function SettingsScreen() {
           </div>
         ) : null}
         <p className="mt-3 text-[12px] text-muted">Checked once a day. The library works fully offline.</p>
+      </section>
+
+      <section className="mb-5 rounded-card border border-border bg-surface p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="mono-label mb-1 flex items-center gap-2"><Download size={14} /> Downloader</h2>
+            <p className="text-[13px] text-muted">
+              {downloader.data?.installed
+                ? `yt-dlp installed · ${downloader.data.version ?? 'unknown version'}`
+                : 'Not installed yet — downloaded automatically on first use.'}
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={updateDownloader.isPending}
+            disabled={!s?.linksEnabled}
+            onClick={() =>
+              void updateDownloader.mutateAsync().then(() =>
+                pushToast({ title: 'Downloader updated', tone: 'success' }),
+              ).catch(toastError)
+            }
+          >
+            Update downloader
+          </Button>
+        </div>
+        <p className="text-[12px] text-muted">Sites change often. If a link fails, update the downloader or upload the file instead.</p>
       </section>
 
       <section className="mb-5 rounded-card border border-border bg-surface p-5">

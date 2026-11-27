@@ -42,9 +42,6 @@ export function ItemGrid({
     );
   }
 
-  const visible = items.slice(0, 12);
-  const rest = items.slice(12);
-
   if (mode === 'list') {
     const ROW = 76;
     const virtualise = items.length > 500;
@@ -95,27 +92,20 @@ export function ItemGrid({
     );
   }
 
+  // One container keeps every row on the same column grid — no orphaned cards.
   return (
-    <div data-testid="item-grid">
-      <motion.div
-        key={items.map((item) => item.id).join('|').slice(0, 120)}
-        variants={gridStagger}
-        initial={reduced ? false : 'hidden'}
-        animate="visible"
-        className="grid grid-cols-2 items-start gap-3 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6"
-      >
-        {visible.map((item) => (
-          <ItemCard key={item.id} item={item} onOpen={onOpen} />
-        ))}
-      </motion.div>
-      {rest.length > 0 ? (
-        <div className="mt-3 grid grid-cols-2 items-start gap-3 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6">
-          {rest.map((item) => (
-            <ItemCard key={item.id} item={item} onOpen={onOpen} animate={false} />
-          ))}
-        </div>
-      ) : null}
-    </div>
+    <motion.div
+      data-testid="item-grid"
+      key={items.map((item) => item.id).join('|').slice(0, 120)}
+      variants={gridStagger}
+      initial={reduced ? false : 'hidden'}
+      animate="visible"
+      className="grid grid-cols-2 items-start gap-3 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6"
+    >
+      {items.map((item, index) => (
+        <ItemCard key={item.id} item={item} onOpen={onOpen} animate={index < 12} />
+      ))}
+    </motion.div>
   );
 }
 
