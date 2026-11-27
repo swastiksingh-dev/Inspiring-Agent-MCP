@@ -1,26 +1,68 @@
+import { Slot } from '@radix-ui/react-slot';
 import type { HTMLAttributes, ReactNode } from 'react';
 
-interface Props extends HTMLAttributes<HTMLDivElement> {
-  interactive?: boolean;
-  children: ReactNode;
+/** shadcn-style card composition, restyled with the app's design tokens. */
+export const CARD_CLASS =
+  'relative overflow-hidden rounded-[var(--radius-card)] border border-border bg-surface p-2.5 shadow-[0_1px_0_rgba(255,255,255,0.03)_inset]';
+
+export function cn(...values: Array<string | false | null | undefined>): string {
+  return values.filter(Boolean).join(' ');
 }
 
-export function Card({ interactive = false, className = '', children, ...rest }: Props) {
+interface Props extends HTMLAttributes<HTMLElement> {
+  asChild?: boolean;
+  children?: ReactNode;
+}
+
+function Part({ asChild = false, className = '', children, ...rest }: Props) {
+  const Component = asChild ? Slot : 'div';
   return (
-    <div
-      className={[
-        'rounded-[var(--radius-card)] border border-border bg-surface p-4',
-        'shadow-[0_1px_0_rgba(255,255,255,0.04)_inset,0_8px_24px_rgba(0,0,0,0.4)]',
-        interactive
-          ? 'transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-[0_0_0_1px_rgba(232,128,95,0.35),0_8px_32px_rgba(232,128,95,0.12)]'
-          : '',
-        className,
-      ]
-        .filter(Boolean)
-        .join(' ')}
-      {...rest}
-    >
+    <Component className={className} {...rest}>
       {children}
-    </div>
+    </Component>
   );
+}
+
+export function Card({ className = '', ...rest }: Props) {
+  return <Part className={cn(CARD_CLASS, className)} {...rest} />;
+}
+
+/** Media area — keeps a 16:9 shape and a dark placeholder background. */
+export function CardMedia({ className = '', ...rest }: Props) {
+  return <Part className={cn('relative aspect-video w-full overflow-hidden rounded-[var(--radius-thumb)] bg-raised', className)} {...rest} />;
+}
+
+/** Title + meta row. */
+export function CardHeader({ className = '', ...rest }: Props) {
+  return <Part className={cn('px-1 pb-1 pt-3', className)} {...rest} />;
+}
+
+export function CardTitle({ className = '', ...rest }: Props) {
+  return (
+    <Part
+      className={cn(
+        'line-clamp-2 min-h-[40px] text-left font-mono text-[13px] font-semibold leading-5 text-text',
+        className,
+      )}
+      {...rest}
+    />
+  );
+}
+
+export function CardDescription({ className = '', ...rest }: Props) {
+  return (
+    <Part
+      className={cn('line-clamp-2 min-h-[36px] text-[12px] leading-[18px] text-muted', className)}
+      {...rest}
+    />
+  );
+}
+
+/** Tags, rating and supporting details. */
+export function CardContent({ className = '', ...rest }: Props) {
+  return <Part className={cn('flex flex-col gap-2 px-1 pb-1', className)} {...rest} />;
+}
+
+export function CardFooter({ className = '', ...rest }: Props) {
+  return <Part className={cn('flex items-center justify-between gap-2 px-1 pt-1', className)} {...rest} />;
 }
