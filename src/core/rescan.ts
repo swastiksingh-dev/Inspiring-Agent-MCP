@@ -11,7 +11,7 @@ import {
 } from '../db/repos.js';
 import type { CoreContext, Item, ItemFrame, ItemType } from '../types.js';
 import { readJsonFile } from './paths.js';
-import { readAnalysis } from './items.js';
+import { readAnalysis, writeSidecar } from './items.js';
 import { ensureTasteFile, tasteTemplate } from './taste.js';
 
 const DATA_EXTENSIONS = new Set([
@@ -145,8 +145,10 @@ export async function rescanLibrary(
         sourceUrl: sidecar.sourceUrl ?? null,
         filePath: relativePath,
         status: root.inInbox ? 'inbox' : (sidecar.status ?? 'approved'),
-        createdBy: sidecar.createdBy ?? 'user',
-        agentName: sidecar.agentName ?? null,
+        // An approved item belongs to the user's library, even when an agent
+        // proposed it. Keep agent attribution only while it is in the Inbox.
+        createdBy: root.inInbox ? (sidecar.createdBy ?? 'agent') : 'user',
+        agentName: root.inInbox ? (sidecar.agentName ?? null) : null,
         agentWritten: sidecar.agentWritten ?? false,
         sizeBytes: (await fs.stat(dataFile)).size,
         width: analysis?.width ?? null,
@@ -165,6 +167,9 @@ export async function rescanLibrary(
         originalName: sidecar.originalName ?? null,
       };
       insertItem(ctx.db, item);
+      if (!root.inInbox && (sidecar.createdBy === 'agent' || sidecar.agentName)) {
+        await writeSidecar(ctx, item);
+      }
 
       const analysisFolder = path.join(
         path.dirname(dataFile),

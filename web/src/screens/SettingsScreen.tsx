@@ -28,14 +28,16 @@ const SNIPPETS: Record<string, string> = {
   OpenCode: `// opencode.json — project root or ~/.config/opencode/
 {
   "mcp": {
-    "inspiring-agent": {
-      "type": "remote",
-      "url": "http://localhost:4747/mcp",
-      "enabled": true
+    "servers": {
+      "inspiring-agent": {
+        "type": "local",
+        "command": ["npx", "-y", "inspiring-agent-mcp", "--stdio"]
+      }
     }
   }
 }
-// stdio alternative: { "type": "local", "command": ["npx", "-y", "inspiring-agent-mcp", "--stdio"], "enabled": true }`,
+// Remote fallback (only when the server is already running):
+// { "type": "remote", "url": "http://127.0.0.1:4747/mcp" }`,
   'Claude Code': `claude mcp add --transport http inspiring-agent http://localhost:4747/mcp
 # or stdio:
 claude mcp add inspiring-agent -- npx -y inspiring-agent-mcp --stdio`,

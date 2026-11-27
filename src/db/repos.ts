@@ -218,6 +218,47 @@ export function updateFolderRow(db: Database, id: string, patch: Partial<Folder>
   ).run(...params, id);
 }
 
+/**
+ * Move item and key-frame paths when their files move on disk. Paths are
+ * normalised to '/' because older rows may use either separator on Windows.
+ */
+export function rewriteItemPaths(
+  db: Database,
+  oldPrefix: string,
+  newPrefix: string,
+  itemId?: string,
+): void {
+  const from = oldPrefix.replace(/\\/g, '/').replace(/\/$/, '') + '/';
+  const to = newPrefix.replace(/\\/g, '/').replace(/\/$/, '') + '/';
+  if (from === to) return;
+  const rewrite = (value: string): string | null =>
+    value === from.slice(0, -1) || value.startsWith(from) ? to + value.slice(from.length) : null;
+  const items = db
+    .prepare(
+      itemId
+        ? 'SELECT id, file_path FROM items WHERE file_path IS NOT NULL AND id = ?'
+        : 'SELECT id, file_path FROM items WHERE file_path IS NOT NULL',
+    )
+    .all(...(itemId ? [itemId] : [])) as Array<{ id: string; file_path: string }>;
+  const updateItem = db.prepare('UPDATE items SET file_path = ? WHERE id = ?');
+  for (const row of items) {
+    const next = rewrite(row.file_path.replace(/\\/g, '/'));
+    if (next) updateItem.run(next, row.id);
+  }
+  const frames = db
+    .prepare(
+      itemId
+        ? 'SELECT id, file_path FROM item_frames WHERE item_id = ?'
+        : 'SELECT id, file_path FROM item_frames',
+    )
+    .all(...(itemId ? [itemId] : [])) as Array<{ id: string; file_path: string }>;
+  const updateFrame = db.prepare('UPDATE item_frames SET file_path = ? WHERE id = ?');
+  for (const row of frames) {
+    const next = rewrite(row.file_path.replace(/\\/g, '/'));
+    if (next) updateFrame.run(next, row.id);
+  }
+}
+
 /** Update path for a folder and all descendants; returns the affected rows. */
 export function rewriteFolderPaths(
   db: Database,

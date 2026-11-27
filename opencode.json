@@ -17,11 +17,13 @@
     ".agents/decisions/*.md"
   ],
   "mcp": {
-    "inspiring-agent": {
-      "type": "remote",
-      "url": "http://localhost:4747/mcp",
-      "enabled": true,
-      "timeout": 30000
+    "servers": {
+      "inspiring-agent": {
+        "type": "local",
+        "command": ["node", "node_modules/tsx/dist/cli.mjs", "src/cli.ts", "--stdio"],
+        "cwd": ".",
+        "timeout": 30000
+      }
     }
   }
 }

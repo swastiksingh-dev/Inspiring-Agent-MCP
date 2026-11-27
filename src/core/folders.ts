@@ -12,6 +12,7 @@ import {
   listFolders,
   rebuildFts,
   rewriteFolderPaths,
+  rewriteItemPaths,
   siblingFolderNames,
   updateFolderRow,
 } from '../db/repos.js';
@@ -147,6 +148,8 @@ async function changePath(ctx: CoreContext, folder: Folder, newPath: string): Pr
   await fs.rename(oldDir, newDir);
   ctx.db.transaction(() => {
     rewriteFolderPaths(ctx.db, folder.path, newPath);
+    // Files moved with the directory; keep item and key-frame paths in sync.
+    rewriteItemPaths(ctx.db, `library/${folder.path}`, `library/${newPath}`);
     rebuildFts(ctx.db);
   })();
   ctx.events.emit('folder.changed', { id: folder.id, path: newPath });

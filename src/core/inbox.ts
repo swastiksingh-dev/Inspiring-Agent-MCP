@@ -1,6 +1,12 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { getFolderById, getSettings, getItemById, updateItemRow } from '../db/repos.js';
+import {
+  getFolderById,
+  getSettings,
+  getItemById,
+  rewriteItemPaths,
+  updateItemRow,
+} from '../db/repos.js';
 import { detectType } from '../ingest/validate.js';
 import { AppError, type CoreContext, type Item, type ItemStatus } from '../types.js';
 import {
@@ -179,7 +185,21 @@ export async function approveInboxItem(
     }
   }
 
-  updateItemRow(ctx.db, id, { status: 'approved', folderId, filePath: newRelativePath });
+  // Once a human approves it, the reference belongs to the library, not to the
+  // agent that proposed it — clear the agent attribution/badge.
+  updateItemRow(ctx.db, id, {
+    status: 'approved',
+    folderId,
+    filePath: newRelativePath,
+    createdBy: 'user',
+    agentName: null,
+  });
+  // Key frames and the contact sheet were analysed while the file was still in
+  // the Inbox. Their stored paths must follow the file into the library.
+  if (item.filePath) {
+    const newDir = path.relative(ctx.config.homeDir, dir).replace(/\\/g, '/');
+    ctx.db.transaction(() => rewriteItemPaths(ctx.db, 'inbox', newDir, id))();
+  }
   const approved = getItemById(ctx.db, id) as Item;
   await writeSidecar(ctx, approved);
   ctx.events.emit('item.updated', { id, folderId, status: 'approved' });

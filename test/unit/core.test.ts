@@ -1,7 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { getSettings, listItems, putSetting } from '../../src/db/repos.js';
+import {
+  getSettings,
+  getItemById,
+  listFrames,
+  listItems,
+  putSetting,
+  rewriteItemPaths,
+} from '../../src/db/repos.js';
 import { createFolder, getFolderTree, renameFolder, moveFolder } from '../../src/core/folders.js';
 import {
   createItem,
@@ -120,6 +128,29 @@ describe('items', () => {
     expect(listItems(harness.ctx.db, { limit: 2, offset: 0 })).toHaveLength(2);
     expect(listItemSummaries(harness.ctx, { tag: 'launch' }).total).toBe(3);
     expect(listItemSummaries(harness.ctx, { minRating: 4 }).total).toBe(2);
+  });
+});
+
+describe('moving library paths', () => {
+  it('rewrites item and key-frame paths together', async () => {
+    const item = await createItem(harness.ctx, {
+      type: 'note',
+      title: 'Moved reference',
+      filePath: 'inbox/moved.md',
+      analysisStatus: 'done',
+    });
+    harness.ctx.db
+      .prepare(
+        'INSERT INTO item_frames (id, item_id, frame_index, timestamp_sec, file_path, is_scene_cut) VALUES (?, ?, 0, 0, ?, 0)',
+      )
+      .run(randomUUID(), item.id, 'inbox/moved.md.analysis/frames/frame-001.jpg');
+
+    rewriteItemPaths(harness.ctx.db, 'inbox', 'library/Launch Videos', item.id);
+
+    expect(getItemById(harness.ctx.db, item.id)?.filePath).toBe('library/Launch Videos/moved.md');
+    expect(listFrames(harness.ctx.db, item.id)[0]?.filePath).toBe(
+      'library/Launch Videos/moved.md.analysis/frames/frame-001.jpg',
+    );
   });
 });
 

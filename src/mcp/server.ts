@@ -63,16 +63,23 @@ async function startBackgroundServer(): Promise<void> {
       ];
   const child = spawn(process.execPath, args, {
     detached: true,
-    stdio: 'ignore',
+    stdio: ['ignore', 'ignore', 'pipe'],
     windowsHide: true,
   });
+  let stderr = '';
+  child.stderr?.on('data', (chunk: Buffer) => {
+    stderr += chunk.toString();
+  });
   child.unref();
-  const deadline = Date.now() + 10_000;
+  const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
     if (await isServerRunning()) return;
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
-  throw new Error('Could not start the Inspiring Agent server on port 4747 within 10 seconds.');
+  const detail = stderr.trim().slice(0, 500);
+  throw new Error(
+    `Could not start the Inspiring Agent server on port 4747 within 15 seconds.${detail ? ` ${detail}` : ''}`,
+  );
 }
 
 /** Thin stdio → HTTP proxy. Never opens the DB or imports core logic. */

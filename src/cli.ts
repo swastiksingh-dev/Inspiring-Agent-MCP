@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { ensureSkeleton, createLogger, parseCliArgs, assertPortFree, USAGE } from './config.js';
 import { openDb } from './db/db.js';
+import { schemaWasRebuilt } from './db/migrate.js';
+import { rescanLibrary } from './core/rescan.js';
 import { AnalysisQueue } from './analysis/queue.js';
 import { createApp } from './server/app.js';
 import { EventHub } from './server/sse.js';
@@ -24,6 +26,11 @@ async function main(): Promise<void> {
   const db = openDb(config.homeDir);
   const events = new EventHub();
   const ctx: CoreContext = { db, config, events };
+  if (schemaWasRebuilt(db)) {
+    // The old index was incompatible; restore folders/items from the files.
+    const result = await rescanLibrary(ctx);
+    logger.info(result, 'Rebuilt the legacy index from library files');
+  }
   const queue = new AnalysisQueue(ctx);
   const app = createApp({ config, db, ctx, queue, events, logger });
 

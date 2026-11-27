@@ -39,7 +39,17 @@ export function FrameStrip({ item, onSeek }: { item: ItemDetail; onSeek: (second
               aria-label={`Seek to ${formatTime(frame.timestampSec)}${frame.isSceneCut ? ' (scene cut)' : ''}`}
               className="group relative w-[120px] shrink-0 overflow-hidden rounded-thumb border border-border bg-raised hover:border-accent"
             >
-              <img src={fileUrl(frame.filePath)} alt="" className="aspect-video w-full object-cover" loading="lazy" />
+              <img
+                src={fileUrl(frame.filePath)}
+                alt=""
+                className="aspect-video w-full object-cover"
+                loading="lazy"
+                onError={(event) => {
+                  // A moved/legacy item can still point at a stale frame path.
+                  // Keep the clickable timestamp instead of a broken image.
+                  event.currentTarget.style.visibility = 'hidden';
+                }}
+              />
               <span className="absolute bottom-0 left-0 right-0 bg-bg/85 px-1.5 py-0.5 text-left font-mono text-[10px] text-text">
                 {formatTime(frame.timestampSec)}
               </span>

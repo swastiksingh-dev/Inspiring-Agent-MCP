@@ -36,10 +36,11 @@ const PACKS = [
 const SNIPPETS: Record<string, string> = {
   OpenCode: `{
   "mcp": {
-    "inspiring-agent": {
-      "type": "remote",
-      "url": "http://localhost:4747/mcp",
-      "enabled": true
+    "servers": {
+      "inspiring-agent": {
+        "type": "local",
+        "command": ["npx", "-y", "inspiring-agent-mcp", "--stdio"]
+      }
     }
   }
 }`,

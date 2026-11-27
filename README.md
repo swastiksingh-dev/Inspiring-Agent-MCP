@@ -44,21 +44,28 @@ On first run the dashboard walks you through four steps: choose where your libra
 
 > The agent should call `get_taste_profile` first, then `get_folder` for the relevant category, `get_item` for details, and `log_usage` when it uses a reference.
 
-**OpenCode** — add to `opencode.json` (project root or `~/.config/opencode/`):
+**OpenCode 2.x** — add to `opencode.json` (project root or `~/.config/opencode/`). The local entry starts the server automatically when OpenCode opens, so nothing has to be launched by hand:
 
 ```json
 {
   "mcp": {
-    "inspiring-agent": {
-      "type": "remote",
-      "url": "http://localhost:4747/mcp",
-      "enabled": true
+    "servers": {
+      "inspiring-agent": {
+        "type": "local",
+        "command": ["npx", "-y", "inspiring-agent-mcp", "--stdio"]
+      }
     }
   }
 }
 ```
 
-Verify with `opencode mcp list`. For stdio-only clients: `npx inspiring-agent-mcp --stdio`.
+When running from this repository before publishing, use `["node", "node_modules/tsx/dist/cli.mjs", "src/cli.ts", "--stdio"]` instead — on Windows, spawning `npx` directly can fail with `ENOENT`. Verify with `opencode mcp list`.
+
+If you prefer a server you start yourself, use a remote entry with the IPv4 address (`localhost` may resolve to IPv6 first and be refused):
+
+```json
+{ "mcp": { "servers": { "inspiring-agent": { "type": "remote", "url": "http://127.0.0.1:4747/mcp" } } } }
+```
 
 **Claude Code:**
 
