@@ -18,10 +18,14 @@ export const assets = {
  * Summary thumbnails are home-relative; item-detail frames/file paths are
  * absolute. Normalise both to a `/files/*` URL rooted at the library home.
  */
-export function fileUrl(value: string | null | undefined): string | undefined {
+export function fileUrl(
+  value: string | null | undefined,
+  version?: string | number | null,
+): string | undefined {
   if (!value) return undefined;
   let normalized = value.replace(/\\/g, '/').replace(/^\/+/, '');
   const rooted = /(?:^|\/)(library|inbox)\/(.+)$/.exec(normalized);
   if (rooted) normalized = `${rooted[1]}/${rooted[2]}`;
-  return `/files/${normalized}`;
+  const suffix = version ? `?v=${encodeURIComponent(String(version))}` : '';
+  return `/files/${normalized}${suffix}`;
 }

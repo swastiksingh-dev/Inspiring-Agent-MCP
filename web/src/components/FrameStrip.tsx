@@ -40,7 +40,7 @@ export function FrameStrip({ item, onSeek }: { item: ItemDetail; onSeek: (second
               className="group relative w-[120px] shrink-0 overflow-hidden rounded-thumb border border-border bg-raised hover:border-accent"
             >
               <img
-                src={fileUrl(frame.filePath)}
+                src={fileUrl(frame.filePath, item.updatedAt)}
                 alt=""
                 className="aspect-video w-full object-cover"
                 loading="lazy"

@@ -110,41 +110,74 @@ export async function analyzeVideo(
   }
 
   if (extracted.length === 0) throw new Error('No frames could be extracted from the video.');
-  const frames: ItemFrame[] = [];
-  const frameBuffers: Array<{ buffer: Buffer; time: number; sceneCut: boolean }> = [];
-  for (let index = 0; index < extracted.length; index += 1) {
-    const entry = extracted[index];
-    frames.push({
-      id: randomUUID(),
-      itemId,
-      frameIndex: index,
-      timestampSec: entry.time,
-      filePath: path.relative(ctx.config.homeDir, entry.file).split(path.sep).join('/'),
-      isSceneCut: entry.sceneCut,
-    });
+  const frameBuffers: Array<{
+    buffer: Buffer;
+    file: string;
+    time: number;
+    sceneCut: boolean;
+  }> = [];
+  for (const entry of extracted) {
     frameBuffers.push({
       buffer: await fs.readFile(entry.file),
+      file: entry.file,
       time: entry.time,
       sceneCut: entry.sceneCut,
     });
   }
 
   if (frameBuffers.length === 0) throw new Error('No frames could be extracted from the video.');
-  await sharp(frameBuffers[0].buffer)
+
+  // Many videos open on a near-blank title card ("Audio", a logo, white
+  // space). A poster built from that frame looks broken in a grid. Measure
+  // each frame, drop blank ones from the key-frame strip, and use the most
+  // visually detailed frame as the poster.
+  const scored = await Promise.all(
+    frameBuffers.map(async (entry) => {
+      const stats = await sharp(entry.buffer)
+        .resize(64, 64, { fit: 'fill' })
+        .removeAlpha()
+        .stats();
+      const mean = stats.channels.reduce((sum, channel) => sum + channel.mean, 0) / 3;
+      const deviation = stats.channels.reduce((sum, channel) => sum + channel.stdev, 0) / 3;
+      return { ...entry, mean, deviation };
+    }),
+  );
+  const useful = scored.filter((entry) => entry.deviation >= 20 && entry.mean < 248);
+  const selected = useful.length > 0 ? useful : scored;
+  const dropped = scored.filter((entry) => !selected.includes(entry));
+  await Promise.all(
+    dropped.map((entry) =>
+      fs.unlink(path.join(framesDir, path.basename(entry.file))).catch(() => undefined),
+    ),
+  );
+
+  const poster = selected.reduce((best, entry) =>
+    entry.deviation > best.deviation ? entry : best,
+  );
+  await sharp(poster.buffer)
     .resize({ width: 640, withoutEnlargement: true })
     .jpeg({ quality: 80 })
     .toFile(path.join(outputDir, 'thumb.jpg'));
 
-  const cols = Math.min(3, frameBuffers.length);
-  const rows = Math.ceil(frameBuffers.length / cols);
+  const frames: ItemFrame[] = selected.map((entry, index) => ({
+    id: randomUUID(),
+    itemId,
+    frameIndex: index,
+    timestampSec: entry.time,
+    filePath: path.relative(ctx.config.homeDir, entry.file).split(path.sep).join('/'),
+    isSceneCut: entry.sceneCut,
+  }));
+
+  const cols = Math.min(3, selected.length);
+  const rows = Math.ceil(selected.length / cols);
   const sheetWidth = cols * TILE_WIDTH;
   const sheetHeight = rows * (TILE_HEIGHT + LABEL_HEIGHT);
   const grid = sharp({
     create: { width: sheetWidth, height: sheetHeight, channels: 3, background: '#0B0B0C' },
   });
   const composites: Array<{ input: Buffer; left: number; top: number }> = [];
-  for (let index = 0; index < frameBuffers.length; index += 1) {
-    const entry = frameBuffers[index];
+  for (let index = 0; index < selected.length; index += 1) {
+    const entry = selected[index];
     const left = (index % cols) * TILE_WIDTH;
     const top = Math.floor(index / cols) * (TILE_HEIGHT + LABEL_HEIGHT);
     composites.push({
@@ -164,7 +197,7 @@ export async function analyzeVideo(
     .jpeg({ quality: 82 })
     .toFile(path.join(outputDir, 'contact-sheet.jpg'));
 
-  const posterPixels = await sharp(frameBuffers[0].buffer)
+  const posterPixels = await sharp(poster.buffer)
     .resize(100, 100, { fit: 'fill' })
     .removeAlpha()
     .raw()

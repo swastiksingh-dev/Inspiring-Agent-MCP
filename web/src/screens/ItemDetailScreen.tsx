@@ -24,7 +24,7 @@ export function ItemDetailScreen() {
   }
 
   const detail = item.data;
-  const sheet = fileUrl(detail.contactSheetPath);
+  const sheet = fileUrl(detail.contactSheetPath, detail.updatedAt);
   const seek = (seconds: number) => {
     if (videoRef.current) {
       videoRef.current.currentTime = seconds;

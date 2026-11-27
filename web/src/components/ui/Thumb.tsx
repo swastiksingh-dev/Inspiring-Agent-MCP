@@ -8,14 +8,16 @@ export function Thumb({
   alt,
   className = '',
   fallbackLabel,
+  version,
 }: {
   path: string | null | undefined;
   alt: string;
   className?: string;
   fallbackLabel?: string;
+  version?: string | number | null;
 }) {
   const [failed, setFailed] = useState(false);
-  const src = fileUrl(path);
+  const src = fileUrl(path, version);
   if (!src || failed) {
     return (
       <span className={`flex items-center justify-center bg-raised font-mono text-[10px] uppercase text-muted ${className}`}>

@@ -13,8 +13,8 @@ interface Props {
 
 export function Preview({ item, videoRef }: Props) {
   const reduced = useMotionPreference();
-  const thumb = fileUrl(item.thumbnailPath);
-  const original = fileUrl(item.filePath);
+  const thumb = fileUrl(item.thumbnailPath, item.updatedAt);
+  const original = fileUrl(item.filePath, item.updatedAt);
 
   return (
     <motion.div

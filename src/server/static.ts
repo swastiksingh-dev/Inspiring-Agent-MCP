@@ -99,8 +99,9 @@ export function registerStatic(app: FastifyInstance, ctx: CoreContext): void {
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Content-Disposition', 'inline');
     reply.header('Accept-Ranges', 'bytes');
+    // Analysis artefacts are regenerated on retry — never cache them forever.
     if (file.includes('.analysis'))
-      reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+      reply.header('Cache-Control', 'public, max-age=60');
     const range = request.headers.range;
     if (range) {
       const match = /^bytes=(\d*)-(\d*)$/.exec(range);

@@ -33,7 +33,7 @@ export function ItemCard({ item, onOpen, animate = true }: Props) {
   const [hovering, setHovering] = useState(false);
   const [frame, setFrame] = useState(0);
   const Icon = ICON[item.type];
-  const thumb = fileUrl(item.thumbnailPath);
+  const thumb = fileUrl(item.thumbnailPath, item.updatedAt);
 
   const detail = useQuery({
     queryKey: ['hover-frames', item.id],
@@ -50,7 +50,9 @@ export function ItemCard({ item, onOpen, animate = true }: Props) {
   }, [hovering, frames.length]);
 
   const scrubbing = hovering && !reduced && frames.length > 1;
-  const preview = scrubbing ? fileUrl(frames[frame]?.filePath) ?? thumb : thumb;
+  const preview = scrubbing
+    ? fileUrl(frames[frame]?.filePath, item.updatedAt) ?? thumb
+    : thumb;
   const showThumb = Boolean(preview) && item.analysisStatus === 'done';
 
   return (
@@ -79,6 +81,7 @@ export function ItemCard({ item, onOpen, animate = true }: Props) {
               <Thumb
                 key={preview}
                 path={scrubbing ? frames[frame]?.filePath : item.thumbnailPath}
+                version={item.updatedAt}
                 alt={item.title}
                 fallbackLabel={item.type}
                 className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
