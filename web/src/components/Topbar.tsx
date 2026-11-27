@@ -1,4 +1,5 @@
-import { ArrowDownUp, Inbox, LayoutGrid, List, Menu, Search, SlidersHorizontal, Upload } from 'lucide-react';
+import { ArrowDownUp, Check, Inbox, LayoutGrid, List, Menu, Search, SlidersHorizontal, Upload } from 'lucide-react';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useInbox } from '../api/hooks.js';
@@ -99,20 +100,40 @@ export function Topbar({ folderId }: { folderId?: string }) {
       </div>
 
       <div className="hidden items-center gap-1 xl:flex">
-        <Tooltip label={`Sort by: ${SORT_LABEL[sortBy]} (click for next)`}>
-          <Button
-            variant="ghost"
-            size="sm"
-            iconOnly
-            aria-label={`Sort by: ${SORT_LABEL[sortBy]}`}
-            onClick={() => {
-              const index = SORT_ORDER.indexOf(sortBy);
-              setSortBy(SORT_ORDER[(index + 1) % SORT_ORDER.length] ?? 'newest');
-            }}
-          >
-            <ArrowDownUp size={16} className={sortBy !== 'newest' ? 'text-accent' : ''} />
-          </Button>
-        </Tooltip>
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`Sort by: ${SORT_LABEL[sortBy]}`}
+              title={`Sort by: ${SORT_LABEL[sortBy]}`}
+            >
+              <ArrowDownUp size={16} className={sortBy !== 'newest' ? 'text-accent' : ''} />
+              <span className="hidden font-mono text-[12px] 2xl:inline">{SORT_LABEL[sortBy]}</span>
+            </Button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content
+              align="end"
+              sideOffset={8}
+              className="z-50 min-w-[190px] rounded-[var(--radius-control)] border border-[#3A3A3C] bg-[#08080A] p-1 shadow-[0_24px_70px_rgba(0,0,0,0.85)]"
+            >
+              <DropdownMenu.Label className="px-2 py-1.5 font-mono text-[11px] uppercase tracking-wider text-muted">
+                Sort by
+              </DropdownMenu.Label>
+              {SORT_ORDER.map((option) => (
+                <DropdownMenu.Item
+                  key={option}
+                  onSelect={() => setSortBy(option)}
+                  className="menu-item justify-between"
+                >
+                  {SORT_LABEL[option]}
+                  {sortBy === option ? <Check size={13} className="text-accent" /> : null}
+                </DropdownMenu.Item>
+              ))}
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
         <Tooltip label="Toggle filters">
           <Button
             variant={filtersActive ? 'secondary' : 'ghost'}
@@ -130,7 +151,11 @@ export function Topbar({ folderId }: { folderId?: string }) {
             size="sm"
             iconOnly
             aria-label={`View mode: ${viewMode}`}
-            onClick={() => setViewMode(viewMode === 'list' ? 'grid' : viewMode === 'grid' ? 'masonry' : 'list')}
+            onClick={() =>
+              setViewMode(
+                viewMode === 'grid' ? 'list' : viewMode === 'list' ? 'masonry' : 'grid',
+              )
+            }
           >
             {viewMode === 'list' ? <List size={16} /> : <LayoutGrid size={16} />}
           </Button>
