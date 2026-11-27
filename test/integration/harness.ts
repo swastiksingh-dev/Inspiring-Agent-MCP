@@ -27,6 +27,10 @@ export async function createHarness(
   overrides: { uploadLimitBytes?: number } = {},
 ): Promise<Harness> {
   const homeDir = await fs.mkdtemp(path.join(os.tmpdir(), 'inspiring-agent-test-'));
+  // Keep the "chosen location" pointer inside the temp home so tests never
+  // touch the real user's profile.
+  const previousPointerDir = process.env.INSPIRING_AGENT_POINTER_DIR;
+  process.env.INSPIRING_AGENT_POINTER_DIR = homeDir;
   const config: Config = {
     ...parseCliArgs(['--home', homeDir]).config,
     logLevel: 'silent',
@@ -67,6 +71,8 @@ export async function createHarness(
       await app.close();
       events.close();
       db.close();
+      if (previousPointerDir === undefined) delete process.env.INSPIRING_AGENT_POINTER_DIR;
+      else process.env.INSPIRING_AGENT_POINTER_DIR = previousPointerDir;
       await fs.rm(homeDir, { recursive: true, force: true });
     },
   };

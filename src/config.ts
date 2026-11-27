@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -32,6 +33,41 @@ export interface CliOptions {
   help: boolean;
 }
 
+/**
+ * A tiny pointer file outside the library records the location people pick in
+ * onboarding / Settings. It lets the chosen folder survive a restart even
+ * though the index database itself lives inside that folder.
+ */
+export function pointerBaseDir(): string {
+  return process.env.INSPIRING_AGENT_POINTER_DIR ?? os.homedir();
+}
+
+export function homePointerPath(baseDir: string = pointerBaseDir()): string {
+  return path.join(baseDir, '.inspiring-agent', 'home.json');
+}
+
+/** Read a previously chosen library location, or null when none is usable. */
+export function readHomePointer(baseDir: string = pointerBaseDir()): string | null {
+  try {
+    const raw = fs.readFileSync(homePointerPath(baseDir), 'utf8');
+    const parsed = JSON.parse(raw) as { homeDir?: unknown };
+    if (typeof parsed.homeDir !== 'string' || !path.isAbsolute(parsed.homeDir)) return null;
+    if (!fs.statSync(parsed.homeDir).isDirectory()) return null;
+    return parsed.homeDir;
+  } catch {
+    return null;
+  }
+}
+
+/** Persist the chosen library location atomically. */
+export function writeHomePointer(homeDir: string, baseDir: string = pointerBaseDir()): void {
+  const file = homePointerPath(baseDir);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify({ homeDir }, null, 2), 'utf8');
+  fs.renameSync(tmp, file);
+}
+
 export function parseCliArgs(argv: string[]): CliOptions {
   const { values, positionals } = parseArgs({
     args: argv,
@@ -63,7 +99,10 @@ export function parseCliArgs(argv: string[]): CliOptions {
   }
 
   const home =
-    values.home ?? process.env.INSPIRING_AGENT_HOME ?? path.join(os.homedir(), 'InspiringAgent');
+    values.home ??
+    process.env.INSPIRING_AGENT_HOME ??
+    readHomePointer() ??
+    path.join(os.homedir(), 'InspiringAgent');
   const logLevel = values['log-level'] ?? process.env.LOG_LEVEL ?? 'info';
   const allowedLevels = ['debug', 'info', 'warn', 'error', 'silent'];
   if (!allowedLevels.includes(logLevel)) {

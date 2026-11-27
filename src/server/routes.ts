@@ -1,7 +1,9 @@
 import { promises as fs } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { writeHomePointer } from '../config.js';
 import { getFolderById, getItemById, getSettings, getUsageById, putSetting } from '../db/repos.js';
 import {
   createBackup,
@@ -27,7 +29,7 @@ import {
   searchItemSummaries,
   updateItem,
 } from '../core/items.js';
-import { isInside, safeJoin } from '../core/paths.js';
+import { homePaths, isInside, safeJoin, sanitizeFileName } from '../core/paths.js';
 import { rescanLibrary } from '../core/rescan.js';
 import {
   permanentDeleteFolder,
@@ -113,6 +115,61 @@ export function registerRoutes(app: FastifyInstance, deps: AppDeps): void {
     }
     return getSettings(ctx.db, ctx.config.homeDir);
   });
+  app.post('/api/settings/browse-folders', async (request) => {
+    const { path: requested } = z
+      .object({ path: z.string().optional() })
+      .parse(request.body ?? {});
+    const target = path.resolve(requested || os.homedir());
+    const stat = await fs.stat(target).catch(() => null);
+    if (!stat?.isDirectory()) {
+      throw new AppError(
+        'VALIDATION_ERROR',
+        400,
+        `'${path.basename(target)}' is not a folder. Choose an existing folder.`,
+      );
+    }
+    const entries = (await fs.readdir(target, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+      .map((entry) => ({ name: entry.name, path: path.join(target, entry.name) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const roots: string[] =
+      process.platform === 'win32'
+        ? (
+            await Promise.all(
+              Array.from({ length: 26 }, (_, index) => `${String.fromCharCode(65 + index)}:\\`).map(
+                async (drive) =>
+                  (await fs.stat(drive).then((s) => s.isDirectory()).catch(() => false)) ? drive : null,
+              ),
+            )
+          ).filter((drive): drive is string => drive !== null)
+        : ['/', os.homedir()];
+    return { path: target, entries, roots };
+  });
+
+  app.post('/api/settings/make-folder', async (request) => {
+    const { parent, name } = z
+      .object({ parent: z.string().min(1), name: z.string().min(1) })
+      .parse(request.body);
+    const root = path.resolve(parent);
+    const target = path.resolve(root, sanitizeFileName(name));
+    if (!isInside(root, target)) {
+      throw new AppError('VALIDATION_ERROR', 400, 'Invalid folder name.');
+    }
+    const stat = await fs.stat(root).catch(() => null);
+    if (!stat?.isDirectory()) {
+      throw new AppError('VALIDATION_ERROR', 400, 'The parent folder no longer exists.');
+    }
+    try {
+      await fs.mkdir(target);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+        throw new AppError('CONFLICT', 409, `A folder named '${path.basename(target)}' already exists here.`);
+      }
+      throw error;
+    }
+    return { path: target };
+  });
+
   app.post('/api/settings/move-library', async (request) => {
     const { newPath } = z.object({ newPath: z.string().min(1) }).parse(request.body);
     const target = path.resolve(newPath);
@@ -125,12 +182,38 @@ export function registerRoutes(app: FastifyInstance, deps: AppDeps): void {
     }
     await fs.mkdir(target, { recursive: true });
     await fs.access(target, fs.constants.W_OK);
-    await fs.cp(ctx.config.libraryDir, safeJoin(target, 'library'), {
-      recursive: true,
-      force: false,
-    });
-    await fs.cp(ctx.config.inboxDir, safeJoin(target, 'inbox'), { recursive: true, force: false });
+    const existing = await fs.readdir(safeJoin(target, 'library')).catch(() => []);
+    if (existing.some((entry) => entry !== 'taste.md')) {
+      throw new AppError(
+        'CONFLICT',
+        409,
+        'The chosen folder already contains a library. Pick an empty folder or move its contents first.',
+      );
+    }
+
+    // Move the whole library: files, sidecars, analysis artefacts, inbox and DB.
+    await fs.cp(ctx.config.libraryDir, safeJoin(target, 'library'), { recursive: true, force: true });
+    await fs.cp(ctx.config.inboxDir, safeJoin(target, 'inbox'), { recursive: true, force: true });
+    for (const dir of ['backups', 'tools', '.trash']) {
+      const source = safeJoin(ctx.config.homeDir, dir);
+      if (await fs.stat(source).then((stat) => stat.isDirectory()).catch(() => false)) {
+        await fs.cp(source, safeJoin(target, dir), { recursive: true, force: true });
+      }
+    }
+    // Flush WAL so the copied index file is complete and consistent.
+    ctx.db.pragma('wal_checkpoint(TRUNCATE)');
+    await fs.copyFile(path.join(ctx.config.homeDir, 'index.db'), safeJoin(target, 'index.db'));
+    const mirror = path.join(ctx.config.homeDir, 'settings.json');
+    if (await fs.stat(mirror).then((stat) => stat.isFile()).catch(() => false)) {
+      await fs.copyFile(mirror, safeJoin(target, 'settings.json'));
+    }
+
     putSetting(ctx.db, 'library_location', target);
+    // Remember the choice outside the library so the next start uses it too.
+    writeHomePointer(target);
+    // Switch the running process as well — new uploads and downloads land in
+    // the chosen location immediately, without a restart.
+    Object.assign(ctx.config, homePaths(target));
     return { ok: true, newPath: target };
   });
 

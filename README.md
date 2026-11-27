@@ -149,7 +149,7 @@ Prompt: `use_my_taste`.
 
 | Setting | Default | Notes |
 |---|---|---|
-| Library location | `~/InspiringAgent` | Override with `INSPIRING_AGENT_HOME` or `--home`. |
+| Library location | `~/InspiringAgent` | Pick a folder in onboarding or Settings; the choice survives restarts. Override with `INSPIRING_AGENT_HOME` or `--home`. |
 | Port | `4747` | Fixed. A busy port produces a clear error — it is never silently changed. |
 | Upload limit | 2048 MB | Editable in Settings. |
 | Auto-approve agent saves | off | Editable in Settings, with a folder picker. |

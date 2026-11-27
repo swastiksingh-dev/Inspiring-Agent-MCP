@@ -16,6 +16,7 @@ import {
   useUpdateDownloader,
 } from '../api/hooks.js';
 import { checkForUpdates, type UpdateInfo } from '../api/updates.js';
+import { StoragePicker } from '../components/StoragePicker.js';
 import { Button } from '../components/ui/Button.js';
 import { FolderPicker } from '../components/ui/FolderPicker.js';
 import { Field, Input } from '../components/ui/Input.js';
@@ -87,22 +88,38 @@ export function SettingsScreen() {
           <div>
             <p className="mono-label mb-1">Location</p>
             <p className="break-all font-mono text-[13px] text-text">{s?.libraryLocation ?? '…'}</p>
-            <button type="button" onClick={() => setShowMove((value) => !value)} className="mt-2 font-mono text-[12px] text-accent hover:underline">
-              {showMove ? 'Cancel move' : 'Move library…'}
+            <button type="button" onClick={() => { setShowMove((value) => !value); setMovePath(''); }} className="mt-2 font-mono text-[12px] text-accent hover:underline">
+              {showMove ? 'Cancel' : 'Change location…'}
             </button>
             {showMove ? (
-              <div className="mt-3 flex gap-2">
-                <Input value={movePath} onChange={(event) => setMovePath(event.target.value)} placeholder="D:\\new\\library\\location" aria-label="New library path" />
-                <Button size="sm" variant="primary" disabled={!movePath.trim()} loading={moveLibrary.isPending}
-                  onClick={() => void moveLibrary.mutateAsync(movePath.trim())
-                    .then(() => pushToast({ title: 'Library copied', message: 'Restart with --home to use the new location.', tone: 'success' }))
-                    .catch(toastError)}>
-                  Move
-                </Button>
+              <div className="mt-3 rounded-control border border-border bg-bg p-3">
+                <StoragePicker
+                  id="settings-storage-location"
+                  value={movePath || (s?.libraryLocation ?? '')}
+                  onChange={setMovePath}
+                  busy={moveLibrary.isPending}
+                />
+                <div className="mt-3 flex justify-end">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    disabled={!movePath.trim() || movePath.trim() === s?.libraryLocation}
+                    loading={moveLibrary.isPending}
+                    onClick={() => void moveLibrary.mutateAsync(movePath.trim())
+                      .then(() => {
+                        setShowMove(false);
+                        setMovePath('');
+                        pushToast({ title: 'Library moved', message: 'Videos, folders and data are now stored in the new location.', tone: 'success' });
+                      })
+                      .catch(toastError)}
+                  >
+                    Move everything here
+                  </Button>
+                </div>
+                <p className="mt-2 text-[12px] text-muted">
+                  Copies videos, folders, sidecars, analysis, inbox and the index. Nothing is deleted. Takes effect immediately and is remembered after a restart.
+                </p>
               </div>
-            ) : null}
-            {showMove ? (
-              <p className="mt-1 text-[12px] text-warning">Copies library + inbox to the new path. Restart the server with <code className="font-mono">--home</code> to use it.</p>
             ) : null}
           </div>
           <div className="grid gap-4 sm:grid-cols-2">

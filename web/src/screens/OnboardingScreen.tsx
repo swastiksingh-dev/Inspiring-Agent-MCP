@@ -12,14 +12,15 @@ import {
   Upload,
   Zap,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client.js';
-import { useCreateFolder, useFolders } from '../api/hooks.js';
+import { useCreateFolder, useFolders, useHealth } from '../api/hooks.js';
 import { AsciiHero } from '../motion/AsciiHero.js';
 import { Mascot, type MascotState } from '../motion/Mascot.js';
 import { useMotionPreference } from '../motion/useReducedMotion.js';
 import { checkDraw, floatUp, onboardStage } from '../motion/variants.js';
+import { StoragePicker } from '../components/StoragePicker.js';
 import { Button } from '../components/ui/Button.js';
 import { Input } from '../components/ui/Input.js';
 import { useUiStore } from '../store.js';
@@ -55,8 +56,11 @@ export function OnboardingScreen() {
   const reduced = useMotionPreference();
   const create = useCreateFolder();
   const folders = useFolders(undefined, 10);
+  const health = useHealth();
   const pushToast = useUiStore((state) => state.pushToast);
   const [step, setStep] = useState(0);
+  const [storagePath, setStoragePath] = useState('');
+  const [moving, setMoving] = useState(false);
   const [direction, setDirection] = useState(1);
   const [chosen, setChosen] = useState<string[]>([]);
   const [custom, setCustom] = useState('');
@@ -66,6 +70,10 @@ export function OnboardingScreen() {
   const [client, setClient] = useState('OpenCode');
   const [copied, setCopied] = useState(false);
   const [hop, setHop] = useState(false);
+
+  useEffect(() => {
+    if (health.data?.homeDir && !storagePath) setStoragePath(health.data.homeDir);
+  }, [health.data?.homeDir, storagePath]);
 
   const toggle = (name: string) => {
     setChosen((current) =>
@@ -110,7 +118,27 @@ export function OnboardingScreen() {
   };
 
   const next = async () => {
-    if (step === 0 && chosen.length > 0) {
+    if (step === 0) {
+      const target = storagePath.trim();
+      if (!target) {
+        pushToast({ title: 'Choose a storage location', message: 'Paste a full path or use Browse…', tone: 'error' });
+        return;
+      }
+      if (target !== health.data?.homeDir) {
+        setMoving(true);
+        try {
+          await api.moveLibrary(target);
+          await health.refetch();
+          pushToast({ title: 'Storage location set', message: 'Your library has been moved there.', tone: 'success' });
+        } catch (error) {
+          pushToast({ title: 'Could not move the library', message: (error as Error).message, tone: 'error' });
+          setMoving(false);
+          return;
+        }
+        setMoving(false);
+      }
+    }
+    if (step === 1 && chosen.length > 0) {
       try {
         for (const name of chosen) await create.mutateAsync({ name });
         pushToast({ title: `${chosen.length} categories created`, tone: 'success' });
@@ -118,13 +146,13 @@ export function OnboardingScreen() {
         pushToast({ title: 'Could not create categories', message: (error as Error).message, tone: 'error' });
       }
     }
-    if (step < 2) {
+    if (step < 3) {
       setDirection(1);
       setStep((value) => value + 1);
     } else finish();
   };
 
-  const mascotState: MascotState = hop ? 'hop' : step === 2 && copied ? 'surprised' : 'idle';
+  const mascotState: MascotState = hop ? 'hop' : step === 3 && copied ? 'surprised' : 'idle';
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-bg">
@@ -147,7 +175,7 @@ export function OnboardingScreen() {
         </div>
 
         <div className="mb-7 flex items-center gap-2" aria-label="Setup progress">
-          {['Categories', 'Reference', 'Connect'].map((label, index) => (
+          {['Storage', 'Categories', 'Reference', 'Connect'].map((label, index) => (
             <div key={label} className="flex flex-1 items-center gap-2">
               <div className="flex-1">
                 <div className="h-1 overflow-hidden rounded-full bg-border">
@@ -196,12 +224,18 @@ export function OnboardingScreen() {
                 </motion.div>
               </div>
               <div className="relative min-w-0">
-                <p className="mono-label mb-1 text-accent">Step {step + 1} of 3</p>
+                <p className="mono-label mb-1 text-accent">Step {step + 1} of 4</p>
                 <h1 className="font-mono text-xl font-bold leading-7 text-text md:text-2xl">
-                  {['Name your first categories', 'Add your first reference', 'Connect your agent'][step]}
+                  {[
+                    'Choose your storage location',
+                    'Name your first categories',
+                    'Add your first reference',
+                    'Connect your agent',
+                  ][step]}
                 </h1>
                 <p className="mt-1 text-[13px] leading-5 text-muted">
                   {[
+                    'This is where videos, folders, notes and data will live.',
                     'Folders become real folders on disk, each with its own taste.md.',
                     'A single good reference is enough to teach your agent your taste.',
                     'Paste this into your agent so it can read your library.',
@@ -221,6 +255,24 @@ export function OnboardingScreen() {
                 className="px-6 py-7 md:px-8"
               >
                 {step === 0 ? (
+                  <div>
+                    <motion.div variants={floatUp} className="rounded-[var(--radius-card)] border border-border bg-bg p-4">
+                      <p className="mono-label mb-2 text-muted">Library folder</p>
+                      <StoragePicker value={storagePath} onChange={setStoragePath} busy={moving} />
+                      <div className="mt-4 grid gap-2 font-mono text-[11px] text-muted sm:grid-cols-2">
+                        <span className="rounded-control border border-border px-3 py-2">library/ · videos, images, notes</span>
+                        <span className="rounded-control border border-border px-3 py-2">inbox/ · agent saves to approve</span>
+                        <span className="rounded-control border border-border px-3 py-2">index.db · searchable data</span>
+                        <span className="rounded-control border border-border px-3 py-2">backups/ · one-click archives</span>
+                      </div>
+                      <p className="mt-3 text-[12px] leading-5 text-muted">
+                        Anything already in your library is moved across — nothing is deleted. Your choice is remembered on the next start.
+                      </p>
+                    </motion.div>
+                  </div>
+                ) : null}
+
+                {step === 1 ? (
                   <div>
                     <motion.p variants={floatUp} className="mb-4 text-sm text-muted">
                       Pick a few starter packs, or create your own.
@@ -289,7 +341,7 @@ export function OnboardingScreen() {
                   </div>
                 ) : null}
 
-                {step === 1 ? (
+                {step === 2 ? (
                   <div>
                     <motion.label
                       variants={floatUp}
@@ -337,7 +389,7 @@ export function OnboardingScreen() {
                   </div>
                 ) : null}
 
-                {step === 2 ? (
+                {step === 3 ? (
                   <div>
                     <motion.div variants={floatUp} className="mb-4 flex gap-1 border-b border-border">
                       {Object.keys(SNIPPETS).map((key) => (
@@ -389,8 +441,8 @@ export function OnboardingScreen() {
               ) : (
                 <span className="font-mono text-[11px] text-muted">Takes about a minute</span>
               )}
-              <Button variant="primary" loading={step === 0 && create.isPending} onClick={() => void next()} className="group">
-                {step === 2 ? 'Done — open the library' : 'Continue'}
+              <Button variant="primary" loading={moving || (step === 1 && create.isPending)} onClick={() => void next()} className="group">
+                {step === 3 ? 'Done — open the library' : 'Continue'}
                 <motion.span
                   className="inline-flex"
                   animate={reduced ? undefined : { x: [0, 3, 0] }}

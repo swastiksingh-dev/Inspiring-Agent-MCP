@@ -11,6 +11,9 @@ test.beforeEach(async ({ page }) => {
 
 test('onboarding: creates starter folders and finishes', async ({ page }) => {
   await page.goto('/onboarding');
+  await expect(page.getByRole('heading', { name: /Choose your storage location/ })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Library storage location' })).toBeVisible();
+  await page.getByRole('button', { name: /Continue/ }).click();
   await expect(page.getByRole('heading', { name: /Name your first categories/ })).toBeVisible();
   await page.getByRole('main').getByRole('button', { name: /Motion/ }).click();
   await page.getByRole('button', { name: /Continue/ }).click();
@@ -20,6 +23,15 @@ test('onboarding: creates starter folders and finishes', async ({ page }) => {
   await page.getByRole('button', { name: /Done/ }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('link', { name: /Motion/ })).toBeVisible();
+});
+
+test('storage picker opens a folder browser', async ({ page }) => {
+  await page.goto('/onboarding');
+  await page.getByRole('button', { name: 'Browse for a storage folder' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Choose a storage folder' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Use this folder' })).toBeVisible();
+  await expect(dialog.getByRole('textbox', { name: 'Folder path' })).toBeVisible();
 });
 
 test('create folder from the sidebar', async ({ page }) => {

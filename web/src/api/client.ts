@@ -204,6 +204,13 @@ export const api = {
   putSettings: (body: Partial<Settings>) => request<Settings>('/settings', json('PUT', body)),
   moveLibrary: (newPath: string) =>
     request<{ ok: boolean; newPath: string }>('/settings/move-library', json('POST', { newPath })),
+  browseFolders: (folderPath?: string) =>
+    request<{ path: string; entries: Array<{ name: string; path: string }>; roots: string[] }>(
+      '/settings/browse-folders',
+      json('POST', { path: folderPath }),
+    ),
+  makeFolder: (parent: string, name: string) =>
+    request<{ path: string }>('/settings/make-folder', json('POST', { parent, name })),
 
   listFolders: (parentId?: string, depth = 10) =>
     request<{ folders: Folder[] }>(`/folders${query({ parentId, depth })}`),
