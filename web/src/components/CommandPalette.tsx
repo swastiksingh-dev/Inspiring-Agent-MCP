@@ -63,11 +63,17 @@ export function CommandPalette() {
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return actions.slice(0, 8);
-    return actions
-      .filter((action) => action.label.toLowerCase().includes(needle))
-      .slice(0, 10);
+    const all = needle
+      ? actions.filter((action) => action.label.toLowerCase().includes(needle))
+      : actions;
+    return all.slice(0, 60);
   }, [actions, query]);
+
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  useEffect(() => {
+    optionRefs.current.length = filtered.length;
+    optionRefs.current[active]?.scrollIntoView({ block: 'nearest' });
+  }, [active, filtered.length]);
 
   const run = (action: Action | undefined) => {
     if (!action) return;
@@ -113,6 +119,7 @@ export function CommandPalette() {
               }}
               placeholder="Search folders, items, actions…"
               aria-label="Command palette search"
+              aria-activedescendant={filtered[active] ? `palette-option-${active}` : undefined}
               className="h-14 flex-1 bg-transparent text-sm text-text outline-none placeholder:text-muted"
             />
             <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted">ESC</kbd>
@@ -121,6 +128,10 @@ export function CommandPalette() {
             {filtered.map((action, index) => (
               <button
                 key={action.id}
+                ref={(element) => {
+                  optionRefs.current[index] = element;
+                }}
+                id={`palette-option-${index}`}
                 type="button"
                 role="option"
                 aria-selected={index === active}

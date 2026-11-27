@@ -64,7 +64,7 @@ export function App() {
         const input = document.querySelector<HTMLInputElement>('[data-search-input]');
         input?.focus();
         input?.select();
-      } else if (event.key.toLowerCase() === 'k' && !typing && location.pathname !== '/inbox') {
+      } else if (event.key.toLowerCase() === 'k' && !typing) {
         // Convenience shortcut on layouts where Ctrl/Cmd+K is owned by the browser.
         event.preventDefault();
         setPaletteOpen(true);
