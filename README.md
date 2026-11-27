@@ -8,8 +8,10 @@
 
 [![npm version](https://img.shields.io/badge/npm-v1.0.0-E8805F)](https://www.npmjs.com/package/inspiring-agent-mcp)
 [![license](https://img.shields.io/badge/license-MIT-3E6FB0)](LICENSE)
-[![build](https://img.shields.io/badge/build-passing-5FBF8F)](.github/workflows/ci.yml)
+[![MCP tools](https://img.shields.io/badge/14-MCP%20tools-3E6FB0)](#07--mcp-tools)
 [![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-8A8A8A)](#)
+
+`14 tools` · `3 resources` · `1 prompt` · `HTTP + stdio` · `local + private` · `no telemetry`
 
 </div>
 
@@ -34,7 +36,7 @@ npx inspiring-agent-mcp
 # open http://localhost:4747
 ```
 
-On first run the dashboard walks you through three steps: name your categories, add one reference, copy the connect snippet. That's it.
+On first run the dashboard walks you through four steps: choose where your library lives, name your categories, add one reference, copy the connect snippet. Everything can be changed later in Settings.
 
 ---
 
@@ -140,8 +142,10 @@ A short `why I like it` on each item matters more than a long description — ma
 | `log_usage` | Record what a reference was used for. |
 | `create_folder` | Propose a new category. |
 
-Resources: `inspiring://taste`, `inspiring://folder/{path}/taste`, `inspiring://moodboard/{id}`.
-Prompt: `use_my_taste`.
+**Resources:** `inspiring://taste`, `inspiring://folder/{path}/taste`, `inspiring://moodboard/{id}`.
+**Prompt:** `use_my_taste`.
+
+**Transport:** stateless Streamable HTTP at `http://localhost:4747/mcp`, plus a stdio bridge (`npx inspiring-agent-mcp --stdio`). One background server serves many agents; the handshake tells every agent to read taste first. Lists are paginated (default 20, max 100). `get_item_image` returns image blocks; non-vision models can use the contact-sheet path from `get_item`. Agent saves land in the Inbox (auto-approve off), edits are marked agent-written, folders can be proposed, and there are no rename/delete tools. Errors suggest the next step.
 
 ---
 

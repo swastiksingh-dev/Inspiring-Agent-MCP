@@ -27,7 +27,7 @@ export const MCP_URL = 'http://127.0.0.1:4747/mcp';
 
 export function createMcpServer(ctx: CoreContext, agentName: string): McpServer {
   const server = new McpServer(
-    { name: 'inspiring-agent', version: '0.1.0' },
+    { name: 'inspiring-agent', version: '1.0.0' },
     { instructions: HANDSHAKE_INSTRUCTIONS },
   );
   registerTools(server, { ctx, agentName });
@@ -79,18 +79,18 @@ async function startBackgroundServer(): Promise<void> {
 export async function runStdioBridge(): Promise<void> {
   if (!(await isServerRunning())) await startBackgroundServer();
 
-  const client = new Client({ name: 'inspiring-agent-stdio-bridge', version: '0.1.0' });
+  const client = new Client({ name: 'inspiring-agent-stdio-bridge', version: '1.0.0' });
   await client.connect(new StreamableHTTPClientTransport(new URL(MCP_URL)));
 
   const server = new Server(
-    { name: 'inspiring-agent', version: '0.1.0' },
+    { name: 'inspiring-agent', version: '1.0.0' },
     { instructions: HANDSHAKE_INSTRUCTIONS, capabilities: client.getServerCapabilities() ?? {} },
   );
   server.setRequestHandler(PingRequestSchema, async () => ({}));
   server.setRequestHandler(InitializeRequestSchema, async (request) => ({
     protocolVersion: request.params.protocolVersion,
     capabilities: client.getServerCapabilities() ?? {},
-    serverInfo: { name: 'inspiring-agent', version: '0.1.0' },
+    serverInfo: { name: 'inspiring-agent', version: '1.0.0' },
     instructions: HANDSHAKE_INSTRUCTIONS,
   }));
   server.setRequestHandler(ListToolsRequestSchema, async () => client.listTools());

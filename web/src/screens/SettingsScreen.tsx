@@ -190,7 +190,7 @@ export function SettingsScreen() {
           <div>
             <h2 className="mono-label mb-1 flex items-center gap-2"><RefreshCw size={14} /> Updates</h2>
             <p className="text-[13px] text-muted">
-              Running v{updateInfo?.current ?? '0.1.0'} · {updateInfo ? `latest v${updateInfo.latest}` : 'not checked yet'}
+              Running v{updateInfo?.current ?? '1.0.0'} · {updateInfo ? `latest v${updateInfo.latest}` : 'not checked yet'}
             </p>
           </div>
           <Button

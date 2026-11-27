@@ -82,7 +82,7 @@ export function registerRoutes(app: FastifyInstance, deps: AppDeps): void {
 
   app.get('/api/health', async () => ({
     ok: true,
-    version: '0.1.0',
+    version: '1.0.0',
     homeDir: ctx.config.homeDir,
     port: ctx.config.port,
   }));

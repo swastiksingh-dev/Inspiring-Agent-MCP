@@ -1,7 +1,7 @@
 {
   "name": "inspiring-agent-mcp",
-  "version": "0.1.0",
-  "description": "Local-first creative inspiration and taste library for AI agents",
+  "version": "1.0.0",
+  "description": "Local-first creative inspiration and taste library for AI agents, exposed over MCP",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -12,6 +12,8 @@
   },
   "files": [
     "dist/",
+    "web/dist/",
+    "web/public/assets/github-banner.png",
     "LICENSE"
   ],
   "scripts": {
@@ -29,7 +31,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "coverage": "vitest run --coverage",
-    "test:e2e": "npm run build:web && playwright test"
+    "test:e2e": "npm run build:web && playwright test",
+    "prepack": "npm run build"
   },
   "dependencies": {
     "@distube/ytdl-core": "^5.2.1",
