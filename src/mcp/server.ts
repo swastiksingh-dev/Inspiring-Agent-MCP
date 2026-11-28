@@ -63,12 +63,10 @@ async function startBackgroundServer(): Promise<void> {
       ];
   const child = spawn(process.execPath, args, {
     detached: true,
-    stdio: ['ignore', 'ignore', 'pipe'],
+    // No inherited pipes: the child must survive the agent's terminal closing.
+    stdio: 'ignore',
     windowsHide: true,
-  });
-  let stderr = '';
-  child.stderr?.on('data', (chunk: Buffer) => {
-    stderr += chunk.toString();
+    env: { ...process.env, INSPIRING_AGENT_FROM_BRIDGE: '1' },
   });
   child.unref();
   const deadline = Date.now() + 15_000;
@@ -76,9 +74,8 @@ async function startBackgroundServer(): Promise<void> {
     if (await isServerRunning()) return;
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
-  const detail = stderr.trim().slice(0, 500);
   throw new Error(
-    `Could not start the Inspiring Agent server on port 4747 within 15 seconds.${detail ? ` ${detail}` : ''}`,
+    'Could not start the Inspiring Agent server on port 4747 within 15 seconds. Is another process using the port?',
   );
 }
 
