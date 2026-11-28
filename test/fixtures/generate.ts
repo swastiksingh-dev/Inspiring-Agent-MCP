@@ -45,6 +45,18 @@ async function main(): Promise<void> {
     '-map', '[v]', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an',
     path.join(dir, 'sample.mp4'),
   ]);
+  // A 2.5s clip with a tone, a silent gap, then the tone again — used for audio analysis tests.
+  await run(ffmpegStatic as unknown as string, [
+    '-y',
+    '-f', 'lavfi', '-i', 'color=c=green:s=320x180:r=10:d=2.5',
+    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:d=1',
+    '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=mono:d=0.5',
+    '-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=44100:d=1',
+    '-filter_complex', '[1:a][2:a][3:a]concat=n=3:v=0:a=1[a]',
+    '-map', '0:v', '-map', '[a]', '-t', '2.5',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest',
+    path.join(dir, 'sample-audio.mp4'),
+  ]);
   await sharp({ create: { width: 320, height: 180, channels: 3, background: '#E8805F' } })
     .jpeg({ quality: 85 })
     .toFile(path.join(dir, 'sample.jpg'));

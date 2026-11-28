@@ -192,6 +192,26 @@ export interface AnalysisJob {
   updatedAt: string;
 }
 
+/** Deterministic sound report for a video. No model involved. */
+export interface AudioAnalysis {
+  hasAudio: boolean;
+  codec: string | null;
+  channels: number | null;
+  sampleRate: number | null;
+  durationSec: number | null;
+  meanDb: number | null;
+  maxDb: number | null;
+  silenceRatio: number;
+  silences: Array<{ start: number; end: number }>;
+  timeline: Array<{ time: number; rmsDb: number }>;
+  peaks: number[];
+  estimatedBpm: number | null;
+  character: string;
+  summary: string;
+  warnings: string[];
+  analyzedAt: string;
+}
+
 export interface AnalysisJson {
   durationSec?: number;
   width?: number;
@@ -200,6 +220,8 @@ export interface AnalysisJson {
   sceneTimestamps: number[];
   dominantColors: string[];
   pageCount?: number;
+  audioPeaks?: number[];
+  audio?: AudioAnalysis;
   analyzedAt: string;
   toolVersions: { ffmpeg?: string; sharp?: string };
   [key: string]: unknown;

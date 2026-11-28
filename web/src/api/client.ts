@@ -82,6 +82,20 @@ export interface AiComment {
   timestampSec?: number | null;
   createdAt: string;
 }
+export interface AudioAnalysis {
+  hasAudio: boolean;
+  summary: string;
+  warnings: string[];
+  peakMoments: number[];
+  estimatedBpm: number | null;
+  timeline: Array<{ time: number; rmsDb: number }>;
+  silences: Array<{ start: number; end: number }>;
+  meanDb: number | null;
+  maxDb: number | null;
+  channels: number | null;
+  sampleRate: number | null;
+}
+
 export interface ItemFrame {
   index: number;
   timestampSec: number;
@@ -98,6 +112,8 @@ export interface ItemDetail extends ItemSummary {
   analysisError: string | null;
   frames: ItemFrame[];
   contactSheetPath: string | null;
+  soundMapPath: string | null;
+  audio: AudioAnalysis | null;
   analysis: Record<string, unknown> | null;
   usage: { total: number; good: number; bad: number };
   folderPath: string | null;

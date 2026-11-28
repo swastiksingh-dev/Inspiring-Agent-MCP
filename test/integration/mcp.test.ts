@@ -31,7 +31,7 @@ async function call(name: string, args: Record<string, unknown> = {}): Promise<T
 }
 
 describe('MCP handshake and tools', () => {
-  it('advertises exact instructions and all 14 tools, with no agent delete/rename tools', async () => {
+  it('advertises exact instructions and all 15 tools, with no agent delete/rename tools', async () => {
     expect(h.client.getInstructions()).toContain('Call get_taste_profile first.');
     const { tools } = await h.client.listTools();
     const names = tools.map((tool) => tool.name).sort();
@@ -40,6 +40,7 @@ describe('MCP handshake and tools', () => {
         'create_folder',
         'get_folder',
         'get_item',
+        'get_item_audio',
         'get_item_image',
         'get_moodboard',
         'get_random_inspiration',

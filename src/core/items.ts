@@ -16,6 +16,7 @@ import {
   AppError,
   type AiComment,
   type AnalysisJson,
+  type AudioAnalysis,
   type CoreContext,
   type Item,
   type ItemSummary,
@@ -280,6 +281,11 @@ export async function getItemDetail(
     isSceneCut: frame.isSceneCut,
   }));
   const folder = item.folderId ? getFolderById(ctx.db, item.folderId) : null;
+  const audio = item.filePath
+    ? await readJsonFile<AudioAnalysis>(
+        safeJoin(ctx.config.homeDir, `${analysisDir(item.filePath)}/audio.json`),
+      )
+    : null;
   return {
     ...toSummary(item),
     whyILike: item.whyILike,
@@ -303,6 +309,10 @@ export async function getItemDetail(
     contactSheetPath: item.filePath
       ? toAbsolute(ctx, `${analysisDir(item.filePath)}/contact-sheet.jpg`)
       : null,
+    soundMapPath: item.filePath
+      ? toAbsolute(ctx, `${analysisDir(item.filePath)}/sound-map.jpg`)
+      : null,
+    audio,
     analysis: await readAnalysis(ctx, item),
     usage: usageStats(ctx.db, id),
     folderPath: folder?.path ?? null,

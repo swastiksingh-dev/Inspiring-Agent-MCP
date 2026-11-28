@@ -29,7 +29,9 @@ import {
 import { getBoardDetail, getBoards } from '../core/moodboards.js';
 import { logFetch, logPurpose } from '../core/usage.js';
 import { readTasteFile } from '../core/taste.js';
-import { AppError, type CoreContext } from '../types.js';
+import { AppError, type AudioAnalysis, type CoreContext } from '../types.js';
+import { audioSummaryPath, soundMapPath } from '../analysis/audio.js';
+import { readJsonFile, safeJoin } from '../core/paths.js';
 
 export interface ToolDeps {
   ctx: CoreContext;
@@ -240,10 +242,10 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Get item image',
       description:
-        'Return a thumbnail, contact sheet, or key frame as an image for vision-capable models. Use it to SEE a reference. Non-vision models: use get_item text and the contact-sheet path instead.',
+        'Return a thumbnail, contact sheet, key frame or sound map as an image for vision-capable models. Use it to SEE a reference; kind=soundMap shows the waveform and loudness. Non-vision models: use get_item text and get_item_audio instead.',
       inputSchema: {
         itemId: z.string().min(1),
-        kind: z.enum(['thumbnail', 'contactSheet', 'frame']).default('thumbnail'),
+        kind: z.enum(['thumbnail', 'contactSheet', 'frame', 'soundMap']).default('thumbnail'),
         frameIndex: z.number().int().min(0).optional(),
       },
     },
@@ -266,6 +268,8 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             );
           }
           relative = framePath;
+        } else if (kind === 'soundMap') {
+          relative = item.filePath ? soundMapPath(item.filePath) : null;
         } else {
           relative = item.filePath
             ? `${item.filePath}.analysis/${kind === 'thumbnail' ? 'thumb.jpg' : 'contact-sheet.jpg'}`
@@ -290,6 +294,68 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             { type: 'image' as const, data, mimeType: 'image/jpeg' },
           ],
         };
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_item_audio',
+    {
+      title: 'Get video sound report',
+      description:
+        'Get a short, plain-language report of how a video sounds: loudness, silences, estimated beat and the moments where the sound changes. Use it before commenting on music, pacing or sound design. Call this after get_item. It also logs usage.',
+      inputSchema: {
+        itemId: z.string().min(1),
+        detail: z.enum(['brief', 'full']).default('brief'),
+      },
+    },
+    async ({ itemId, detail }) => {
+      try {
+        const item = getItemById(ctx.db, itemId);
+        if (!item) throw new AppError('NOT_FOUND', 404, `Item '${itemId}' not found. Use search_items or list_items to find it.`);
+        if (item.type !== 'video' || !item.filePath) {
+          throw new AppError('UNSUPPORTED_MEDIA', 415, 'Only uploaded videos have a sound report.');
+        }
+        const audio = await readJsonFile<AudioAnalysis>(
+          safeJoin(ctx.config.homeDir, audioSummaryPath(item.filePath)),
+        );
+        if (!audio) {
+          throw new AppError('NOT_FOUND', 404, 'No sound report yet. Retry analysis for this item, then call again.');
+        }
+        const map = soundMapPath(item.filePath);
+        const mapFile = safeJoin(ctx.config.homeDir, map);
+        const soundMap = await fs
+          .stat(mapFile)
+          .then(() => toAbsolute(ctx, map))
+          .catch(() => null);
+        const base = {
+          title: item.title,
+          hasAudio: audio.hasAudio,
+          summary: audio.summary,
+          warnings: audio.warnings,
+          peakMoments: audio.peaks.slice(0, detail === 'brief' ? 6 : 40),
+          soundMapPath: soundMap,
+        };
+        const output =
+          detail === 'brief'
+            ? base
+            : {
+                ...base,
+                codec: audio.codec,
+                channels: audio.channels,
+                sampleRate: audio.sampleRate,
+                durationSec: audio.durationSec,
+                meanDb: audio.meanDb,
+                maxDb: audio.maxDb,
+                silences: audio.silences,
+                timeline: audio.timeline,
+                estimatedBpm: audio.estimatedBpm,
+                character: audio.character,
+              };
+        logFetch(ctx, itemId, agentName);
+        return ok(output);
       } catch (error) {
         return fail(error);
       }

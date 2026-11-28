@@ -9,6 +9,7 @@ import {
   updateJob,
 } from '../db/repos.js';
 import type { CoreContext, Item } from '../types.js';
+import { analyzeAudio } from './audio.js';
 import { analyzeImage } from './image.js';
 import { analyzePdf } from './pdf.js';
 import { analyzeVideo } from './video.js';
@@ -110,9 +111,13 @@ export class AnalysisQueue {
       if (!item?.filePath) throw new Error('Item has no file to analyse.');
       if (this.stopped) return;
       switch (next.kind) {
-        case 'video':
-          await analyzeVideo(this.ctx, next.itemId, item.filePath);
+        case 'video': {
+          // Sound is measured first so the visual pass can choose frames that
+          // line up with audio peaks. A broken audio track never blocks video.
+          const audio = await analyzeAudio(this.ctx, next.itemId, item.filePath).catch(() => null);
+          await analyzeVideo(this.ctx, next.itemId, item.filePath, audio);
           break;
+        }
         case 'image':
         case 'gif':
           await analyzeImage(this.ctx, next.itemId, item.filePath, next.kind);

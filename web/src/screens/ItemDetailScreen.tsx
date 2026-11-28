@@ -10,6 +10,7 @@ import { MetadataPanel } from '../components/MetadataPanel.js';
 import { Preview } from '../components/Preview.js';
 import { UsagePanel } from '../components/UsagePanel.js';
 import { Button } from '../components/ui/Button.js';
+import { SoundStrip } from '../components/SoundStrip.js';
 import { CardSkeletonGrid } from '../components/ui/Skeleton.js';
 import { ErrorState } from '../components/ui/ErrorState.js';
 import { useUiStore } from '../store.js';
@@ -50,6 +51,7 @@ export function ItemDetailScreen() {
         <div className="min-w-0">
           <Preview item={detail} videoRef={videoRef} />
           <FrameStrip item={detail} onSeek={seek} />
+          <SoundStrip item={detail} onSeek={seek} />
           <CommentsPanel
             itemId={detail.id}
             comments={detail.comments ?? []}

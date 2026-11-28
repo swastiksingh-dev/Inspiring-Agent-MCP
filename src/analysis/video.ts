@@ -3,7 +3,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { randomUUID } from 'node:crypto';
 import { replaceFrames, updateItemRow } from '../db/repos.js';
-import type { AnalysisJson, CoreContext, ItemFrame } from '../types.js';
+import type { AnalysisJson, AudioAnalysis, CoreContext, ItemFrame } from '../types.js';
 import { analysisDir, toAbsolute } from '../core/items.js';
 import { exists, safeJoin } from '../core/paths.js';
 import { FFMPEG_BIN, FFPROBE_BIN, runBinary } from './ffmpeg.js';
@@ -32,6 +32,7 @@ export async function analyzeVideo(
   ctx: CoreContext,
   itemId: string,
   relativeFilePath: string,
+  audio: AudioAnalysis | null = null,
 ): Promise<void> {
   const source = toAbsolute(ctx, relativeFilePath) as string;
   const outputDir = safeJoin(ctx.config.homeDir, analysisDir(relativeFilePath));
@@ -78,6 +79,16 @@ export async function analyzeVideo(
     for (let index = 0; index < needed; index += 1) {
       const time = (durationSec * (index + 0.5)) / needed;
       if (!sceneTimestamps.some((scene) => Math.abs(scene - time) < 0.2)) {
+        timestamps.push({ time, sceneCut: false });
+      }
+    }
+  }
+  // Prefer moments where the sound changes too — those are usually the frames
+  // an editor would actually use. Capped so the 12-frame budget is respected.
+  if (audio?.hasAudio) {
+    for (const time of audio.peaks.slice(0, 4)) {
+      if (timestamps.length >= MAX_FRAMES) break;
+      if (!timestamps.some((entry) => Math.abs(entry.time - time) < 0.25)) {
         timestamps.push({ time, sceneCut: false });
       }
     }
@@ -139,7 +150,15 @@ export async function analyzeVideo(
         .stats();
       const mean = stats.channels.reduce((sum, channel) => sum + channel.mean, 0) / 3;
       const deviation = stats.channels.reduce((sum, channel) => sum + channel.stdev, 0) / 3;
-      return { ...entry, mean, deviation };
+      const nearest = audio?.hasAudio
+        ? audio.timeline.reduce(
+            (best, point) =>
+              Math.abs(point.time - entry.time) < Math.abs(best.time - entry.time) ? point : best,
+            audio.timeline[0] ?? { time: 0, rmsDb: -60 },
+          )
+        : null;
+      const energy = nearest ? Math.max(0, Math.min(1, (nearest.rmsDb + 60) / 60)) : 0;
+      return { ...entry, mean, deviation, score: deviation * (1 + energy * 0.35) };
     }),
   );
   const useful = scored.filter((entry) => entry.deviation >= 20 && entry.mean < 248);
@@ -152,7 +171,7 @@ export async function analyzeVideo(
   );
 
   const poster = selected.reduce((best, entry) =>
-    entry.deviation > best.deviation ? entry : best,
+    entry.score > best.score ? entry : best,
   );
   await sharp(poster.buffer)
     .resize({ width: 640, withoutEnlargement: true })
@@ -209,6 +228,8 @@ export async function analyzeVideo(
     height: height ?? undefined,
     fps: fps ?? undefined,
     sceneTimestamps,
+    audioPeaks: audio?.hasAudio ? audio.peaks : undefined,
+    audio: audio?.hasAudio ? audio : undefined,
     dominantColors: colors,
     analyzedAt: new Date().toISOString(),
     toolVersions: { ffmpeg: 'ffmpeg-static', sharp: sharp.versions.sharp },

@@ -9,6 +9,8 @@ import { getFolderDetail } from '../core/folders.js';
 import { getItemDetail, searchItemSummaries } from '../core/items.js';
 import { getInheritedTaste } from '../core/taste.js';
 import { toAbsolute } from '../core/items.js';
+import { readJsonFile, safeJoin } from '../core/paths.js';
+import type { AudioAnalysis } from '../types.js';
 import { getBoardDetail, getBoards } from '../core/moodboards.js';
 import { AppError, type AiProposal, type AiToolCall, type CoreContext, type Item } from '../types.js';
 import type { ToolDefinition } from './providers.js';
@@ -67,6 +69,16 @@ export const TOOLS: ToolDefinition[] = [
     inputSchema: {
       type: 'object',
       properties: { itemId: { type: 'string', description: 'Opaque item id from search_items, or a title' } },
+      required: ['itemId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_item_audio',
+    description: 'Get a plain-language sound report for a video: loudness, silences, estimated beat and sound-change moments. Use before commenting on music, pacing or sound design.',
+    inputSchema: {
+      type: 'object',
+      properties: { itemId: { type: 'string' } },
       required: ['itemId'],
       additionalProperties: false,
     },
@@ -241,6 +253,23 @@ export async function executeTool(
       const detail = await getItemDetail(ctx, item.id);
       return { content: compact(detail, 16_000) };
     }
+    case 'get_item_audio': {
+      const item = await resolveItem(ctx, String(input.itemId ?? ''));
+      if (!item.filePath) return { content: 'This reference has no video file.' };
+      const audio = await readJsonFile<AudioAnalysis>(
+        safeJoin(ctx.config.homeDir, `${item.filePath}.analysis/audio.json`),
+      );
+      if (!audio) return { content: 'No sound report yet. Retry analysis for this video.' };
+      return {
+        content: compact({
+          title: item.title,
+          summary: audio.summary,
+          warnings: audio.warnings,
+          peakMoments: audio.peaks.slice(0, 8),
+          soundMapPath: item.filePath ? toAbsolute(ctx, `${item.filePath}.analysis/sound-map.jpg`) : null,
+        }),
+      };
+    }
     case 'get_item_image': {
       if (!allowImages) {
         return { content: 'Image support is off for this connection. Use the text metadata and frame paths instead.' };
@@ -340,7 +369,7 @@ export async function executeTool(
 /** The system prompt: an evidence-based creative director, never an authority on the filesystem. */
 export const AI_INSTRUCTIONS = `You are the in-app creative assistant for Inspiring Agent MCP, a local taste library.
 Act like a professional creative director and librarian: evidence first, concise, warm, never generic.
-For multi-step work, call set_plan first with short steps, then work through them with tools. Call get_library_map first for library questions. Use get_folder_taste, search_items, get_item and get_item_image to ground every claim in the user's actual references.
+For multi-step work, call set_plan first with short steps, then work through them with tools. Call get_library_map first for library questions. Use get_folder_taste, search_items, get_item, get_item_audio and get_item_image to ground every claim in the user's actual references.
 Never invent a file path, item ID or fact about a video. Item IDs are opaque UUIDs from search_items/list_items; if you only know a title, call search_items first. Quote timestamps from scene data when discussing a video.
 When the user's intent is unclear, or when writing taste.md, call ask_question with concrete multiple-choice options before proposing anything.
 Propose changes with propose_edit, propose_comment or propose_note; never claim a change was applied. The user reviews and applies it.
