@@ -20,7 +20,7 @@
     "servers": {
       "inspiring-agent": {
         "type": "local",
-        "command": ["node", "node_modules/tsx/dist/cli.mjs", "src/cli.ts", "--stdio"],
+        "command": ["wscript.exe", "D:\\Inspiring Agent MCP\\mcp-hidden.vbs"],
         "cwd": ".",
         "timeout": 30000
       }
