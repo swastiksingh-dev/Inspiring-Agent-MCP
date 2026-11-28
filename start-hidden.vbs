@@ -1,7 +1,4 @@
-' Start the Inspiring Agent MCP background server with no console window.
-Dim shell, fso, here, cmd
+' Install this file in the Windows Startup folder to keep MCP running hidden.
+Dim shell
 Set shell = CreateObject("WScript.Shell")
-Set fso = CreateObject("Scripting.FileSystemObject")
-here = fso.GetParentFolderName(WScript.ScriptFullName)
-cmd = "node """ & here & "\dist\cli.js"""
-shell.Run cmd, 0, False
+shell.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""D:\Inspiring Agent MCP\watchdog.ps1""", 0, False
