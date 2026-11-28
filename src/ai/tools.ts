@@ -15,6 +15,7 @@ import type { ToolDefinition } from './providers.js';
 
 export interface ToolResult {
   content: string;
+  plan?: string[];
   images?: string[];
   interactive?: { type: 'question' | 'edit'; proposal?: AiProposal; question?: Record<string, unknown> };
 }
@@ -30,6 +31,16 @@ const TEXT_SCHEMA = (description: string, required: string[] = []): Record<strin
 
 /** Tool names and schemas are the AI's only way into the library. */
 export const TOOLS: ToolDefinition[] = [
+  {
+    name: 'set_plan',
+    description: 'For multi-step work, outline 2–6 short steps before using other tools. The user sees them as a live checklist.',
+    inputSchema: {
+      type: 'object',
+      properties: { steps: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 6 } },
+      required: ['steps'],
+      additionalProperties: false,
+    },
+  },
   {
     name: 'get_library_map',
     description: 'Get the folder tree with item counts and a short extract of each folder taste. Call this first to understand what the user collects.',
@@ -210,6 +221,11 @@ export async function executeTool(
 ): Promise<ToolResult> {
   const input = call.input ?? {};
   switch (call.name) {
+    case 'set_plan': {
+      const steps = Array.isArray(input.steps) ? input.steps.map(String).slice(0, 6) : [];
+      if (steps.length < 2) return { content: 'A plan needs at least two steps.' };
+      return { content: `Plan accepted (${steps.length} steps).`, plan: steps };
+    }
     case 'get_library_map':
       return { content: await libraryMap(ctx) };
     case 'get_folder_taste': {
@@ -324,7 +340,7 @@ export async function executeTool(
 /** The system prompt: an evidence-based creative director, never an authority on the filesystem. */
 export const AI_INSTRUCTIONS = `You are the in-app creative assistant for Inspiring Agent MCP, a local taste library.
 Act like a professional creative director and librarian: evidence first, concise, warm, never generic.
-Call get_library_map first. Use get_folder_taste, search_items, get_item and get_item_image to ground every claim in the user's actual references.
+For multi-step work, call set_plan first with short steps, then work through them with tools. Call get_library_map first for library questions. Use get_folder_taste, search_items, get_item and get_item_image to ground every claim in the user's actual references.
 Never invent a file path, item ID or fact about a video. Item IDs are opaque UUIDs from search_items/list_items; if you only know a title, call search_items first. Quote timestamps from scene data when discussing a video.
 When the user's intent is unclear, or when writing taste.md, call ask_question with concrete multiple-choice options before proposing anything.
 Propose changes with propose_edit, propose_comment or propose_note; never claim a change was applied. The user reviews and applies it.

@@ -20,6 +20,7 @@ export function CommandPalette() {
   const open = useUiStore((state) => state.paletteOpen);
   const setOpen = useUiStore((state) => state.setPaletteOpen);
   const setUploadOpen = useUiStore((state) => state.setUploadOpen);
+  const setAiPanelOpen = useUiStore((state) => state.setAiPanelOpen);
   const navigate = useNavigate();
   const reduced = useMotionPreference();
   const [query, setQuery] = useState('');
@@ -38,6 +39,7 @@ export function CommandPalette() {
 
   const actions = useMemo<Action[]>(() => {
     const base: Action[] = [
+      { id: 'ai', label: 'Ask the AI assistant', group: 'Actions', icon: <Sparkles size={15} />, run: () => setAiPanelOpen(true) },
       { id: 'upload', label: 'Upload references', group: 'Actions', icon: <Upload size={15} />, run: () => setUploadOpen(true) },
       { id: 'inbox', label: 'Go to Inbox', group: 'Actions', icon: <Sparkles size={15} />, run: () => navigate('/inbox') },
       { id: 'boards', label: 'Go to Moodboards', group: 'Actions', icon: <Image size={15} />, run: () => navigate('/moodboards') },
@@ -59,7 +61,7 @@ export function CommandPalette() {
       run: () => navigate(`/item/${item.id}`),
     }));
     return [...base, ...folderActions, ...itemActions];
-  }, [folders.data?.folders, items.data?.items, navigate, setUploadOpen]);
+  }, [folders.data?.folders, items.data?.items, navigate, setUploadOpen, setAiPanelOpen]);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();

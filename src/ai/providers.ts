@@ -95,25 +95,31 @@ export async function streamOpenAi(req: ProviderRequest, emit: Emitter): Promise
     }
     return [{ role: 'tool', tool_call_id: message.id, content: message.content }];
   });
-  const response = await fetch(endpoint(req.baseUrl, 'openai'), {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${req.key}`,
-    },
-    body: JSON.stringify({
-      model: req.model,
-      messages: [{ role: 'system', content: req.system }, ...messages],
-      tools: req.tools.map((tool) => ({
-        type: 'function',
-        function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
-      })),
-      max_tokens: req.maxTokens,
-      stream: true,
-    }),
-    signal: req.signal ?? AbortSignal.timeout(req.timeoutMs),
-    redirect: 'error',
-  });
+  let response: Response;
+  try {
+    response = await fetch(endpoint(req.baseUrl, 'openai'), {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${req.key}`,
+      },
+      body: JSON.stringify({
+        model: req.model,
+        messages: [{ role: 'system', content: req.system }, ...messages],
+        tools: req.tools.map((tool) => ({
+          type: 'function',
+          function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
+        })),
+        max_tokens: req.maxTokens,
+        stream: true,
+      }),
+      signal: req.signal ?? AbortSignal.timeout(req.timeoutMs),
+      redirect: 'error',
+    });
+  } catch (error) {
+    const cause = (error as Error & { cause?: unknown }).cause;
+    throw new AppError('AI_UPSTREAM', 502, `Could not reach the AI endpoint. ${(error as Error).message} ${String(cause ?? '').slice(0, 200)}`);
+  }
   if (!response.ok) {
     throw upstreamError(response.status, await response.text().catch(() => ''));
   }
@@ -198,28 +204,34 @@ export async function streamAnthropic(req: ProviderRequest, emit: Emitter): Prom
       },
     ];
   });
-  const response = await fetch(endpoint(req.baseUrl, 'anthropic'), {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'x-api-key': req.key,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model: req.model,
-      system: req.system,
-      messages,
-      tools: req.tools.map((tool) => ({
-        name: tool.name,
-        description: tool.description,
-        input_schema: tool.inputSchema,
-      })),
-      max_tokens: req.maxTokens,
-      stream: true,
-    }),
-    signal: req.signal ?? AbortSignal.timeout(req.timeoutMs),
-    redirect: 'error',
-  });
+  let response: Response;
+  try {
+    response = await fetch(endpoint(req.baseUrl, 'anthropic'), {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': req.key,
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify({
+        model: req.model,
+        system: req.system,
+        messages,
+        tools: req.tools.map((tool) => ({
+          name: tool.name,
+          description: tool.description,
+          input_schema: tool.inputSchema,
+        })),
+        max_tokens: req.maxTokens,
+        stream: true,
+      }),
+      signal: req.signal ?? AbortSignal.timeout(req.timeoutMs),
+      redirect: 'error',
+    });
+  } catch (error) {
+    const cause = (error as Error & { cause?: unknown }).cause;
+    throw new AppError('AI_UPSTREAM', 502, `Could not reach the AI endpoint. ${(error as Error).message} ${String(cause ?? '').slice(0, 200)}`);
+  }
   if (!response.ok) {
     throw upstreamError(response.status, await response.text().catch(() => ''));
   }

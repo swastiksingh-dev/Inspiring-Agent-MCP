@@ -9,7 +9,7 @@ import { AI_INSTRUCTIONS, executeTool, TOOLS } from './tools.js';
 
 export interface ChatInput {
   messages: AiChatMessage[];
-  context?: { folderId?: string; itemId?: string };
+  context?: { folderId?: string; itemId?: string; itemIds?: string[] };
   answer?: { questionId: string; values: string[] };
   signal?: AbortSignal;
 }
@@ -17,6 +17,8 @@ export interface ChatInput {
 export type ChatEvent =
   | ProviderEvent
   | { type: 'tool_done'; name: string; id: string; input: Record<string, unknown> }
+  | { type: 'plan'; steps: string[] }
+  | { type: 'compacted'; omitted: number }
   | { type: 'question'; question: Record<string, unknown> }
   | { type: 'edit'; proposal: unknown }
   | { type: 'done'; stopReason: 'complete' | 'awaiting_answer' | 'limit' };
@@ -82,26 +84,72 @@ async function contextMessages(ctx: CoreContext, allowImages: boolean, context: 
   } else if (context?.folderId) {
     try {
       const folder = getFolderById(ctx.db, context.folderId ?? '');
-      if (!folder) return output;
-      const detail = await getFolderDetail(ctx, folder.path);
-      output.push({
-        role: 'user',
-        content: `Current folder: ${detail.folder.name}\nInherited taste:\n${detail.inheritedTaste.map((level) => `[${level.level}] ${level.content}`).join('\n\n')}\nItems: ${detail.items.map((item) => `- ${item.title} (${item.type})`).join('\n')}`,
-      });
+      if (folder) {
+        const detail = await getFolderDetail(ctx, folder.path);
+        output.push({
+          role: 'user',
+          content: `Current folder: ${detail.folder.name}\nInherited taste:\n${detail.inheritedTaste.map((level) => `[${level.level}] ${level.content}`).join('\n\n')}\nItems: ${detail.items.map((item) => `- ${item.title} (${item.type})`).join('\n')}`,
+        });
+      }
     } catch {
       // Ignore an unavailable folder context.
     }
   }
+    // @-mentioned references from the user, in addition to the route context.
+    for (const itemId of (context?.itemIds ?? []).slice(0, 3)) {
+      try {
+        const detail = (await getItemDetail(ctx, itemId)) as {
+          title: string;
+          description: string;
+          whyILike: string;
+          frames: Array<{ filePath: string | null }>;
+          contactSheetPath: string | null;
+        };
+        const images: string[] = [];
+        if (allowImages) {
+          const sheet = await readImage(detail.contactSheetPath);
+          if (sheet) images.push(sheet);
+          for (const frame of detail.frames.slice(0, 2)) {
+            const data = await readImage(frame.filePath);
+            if (data) images.push(data);
+          }
+        }
+        output.push({
+          role: 'user',
+          content: `@-mentioned reference: ${detail.title}\nDescription: ${detail.description || '(none)'}\nWhy I like it: ${detail.whyILike || '(none)'}`,
+          ...(images.length ? { images } : {}),
+        });
+      } catch {
+        // A stale mention must never break the chat.
+      }
+    }
   return output;
 }
 
 /** One chat turn: stream tokens, execute read tools, stop at the first user-facing interaction. */
 export async function runChat(ctx: CoreContext, input: ChatInput, emit: Emitter): Promise<void> {
   const { settings, key } = await requireAi(ctx);
-  const messages: NormalizedMessage[] = [
+  const full: NormalizedMessage[] = [
     ...(await contextMessages(ctx, settings.supportsImages, input.context)),
     ...input.messages.map(toNormalized).filter((m): m is NormalizedMessage => m !== null),
   ];
+  let messages = full;
+  if (
+    settings.autoCompact &&
+    (full.length > settings.maxContextMessages || JSON.stringify(full).length > 60_000)
+  ) {
+    const tail = full.slice(-settings.maxContextMessages);
+    const omitted = full.length - tail.length;
+    messages = [
+      ...(full[0] ? [full[0]] : []),
+      {
+        role: 'user',
+        content: `[Auto-compact: ${omitted} earlier messages were omitted to keep this run focused and cheap. Ask the user if you need them.]`,
+      },
+      ...tail,
+    ];
+    emit({ type: 'compacted', omitted });
+  }
   if (input.answer) {
     messages.push({
       role: 'tool',
@@ -111,7 +159,7 @@ export async function runChat(ctx: CoreContext, input: ChatInput, emit: Emitter)
     });
   }
 
-  const MAX_TURNS = 4;
+  const MAX_TURNS = settings.agentSteps;
   for (let turn = 0; turn < MAX_TURNS; turn += 1) {
     const calls: Array<{ id: string; name: string; input: Record<string, unknown> }> = [];
     let text = '';
@@ -155,6 +203,9 @@ export async function runChat(ctx: CoreContext, input: ChatInput, emit: Emitter)
     for (const call of calls) {
       emit({ type: 'tool_done', name: call.name, id: call.id, input: call.input });
       const result = await executeTool(ctx, { id: call.id, name: call.name, input: call.input }, settings.supportsImages);
+      if (result.plan) {
+        emit({ type: 'plan', steps: result.plan });
+      }
       if (result.interactive?.type === 'question') {
         emit({ type: 'question', question: result.interactive.question ?? {} });
         interactive = true;

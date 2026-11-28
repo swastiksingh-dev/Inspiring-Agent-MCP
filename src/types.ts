@@ -123,6 +123,9 @@ export interface AiSettings {
   supportsImages: boolean;
   timeoutMs: number;
   allowPrivate: boolean;
+  autoCompact: boolean;
+  maxContextMessages: number;
+  agentSteps: number;
   configured: boolean;
   keyMasked: string | null;
 }
@@ -218,6 +221,9 @@ export interface Settings {
   aiSupportsImages: boolean;
   aiTimeoutMs: number;
   aiAllowPrivate: boolean;
+  aiAutoCompact: boolean;
+  aiMaxContextMessages: number;
+  aiAgentSteps: number;
 }
 
 export interface CoreContext {

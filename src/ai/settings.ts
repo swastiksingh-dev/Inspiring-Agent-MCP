@@ -53,6 +53,9 @@ export async function getAiSettings(ctx: CoreContext): Promise<AiSettings> {
     supportsImages: settings.aiSupportsImages,
     timeoutMs: settings.aiTimeoutMs,
     allowPrivate: settings.aiAllowPrivate,
+    autoCompact: settings.aiAutoCompact,
+    maxContextMessages: settings.aiMaxContextMessages,
+    agentSteps: settings.aiAgentSteps,
     configured: Boolean(key && settings.aiBaseUrl.trim() && settings.aiModel.trim()),
     keyMasked: maskSecret(key),
   };
@@ -65,6 +68,9 @@ export interface AiSettingsPatch {
   supportsImages?: boolean;
   timeoutMs?: number;
   allowPrivate?: boolean;
+  autoCompact?: boolean;
+  maxContextMessages?: number;
+  agentSteps?: number;
   apiKey?: string;
 }
 
@@ -84,6 +90,14 @@ export async function putAiSettings(ctx: CoreContext, patch: AiSettingsPatch): P
   if (patch.supportsImages !== undefined && typeof patch.supportsImages !== 'boolean') {
     throw new AppError('VALIDATION_ERROR', 400, 'supportsImages must be a boolean.');
   }
+  const maxContextMessages = patch.maxContextMessages ?? current.maxContextMessages;
+  const agentSteps = patch.agentSteps ?? current.agentSteps;
+  if (!Number.isInteger(maxContextMessages) || maxContextMessages < 4 || maxContextMessages > 60) {
+    throw new AppError('VALIDATION_ERROR', 400, 'Context messages must be between 4 and 60.');
+  }
+  if (!Number.isInteger(agentSteps) || agentSteps < 1 || agentSteps > 12) {
+    throw new AppError('VALIDATION_ERROR', 400, 'Agent steps must be between 1 and 12.');
+  }
   const values: Array<[string, unknown]> = [
     ['ai_protocol', protocol],
     ['ai_base_url', baseUrl],
@@ -91,6 +105,9 @@ export async function putAiSettings(ctx: CoreContext, patch: AiSettingsPatch): P
     ['ai_supports_images', patch.supportsImages ?? current.supportsImages],
     ['ai_timeout_ms', timeoutMs],
     ['ai_allow_private', allowPrivate],
+    ['ai_auto_compact', patch.autoCompact ?? current.autoCompact],
+    ['ai_max_context_messages', maxContextMessages],
+    ['ai_agent_steps', agentSteps],
   ];
   for (const [key, value] of values) putSetting(ctx.db, key, value);
   if (patch.apiKey !== undefined) {

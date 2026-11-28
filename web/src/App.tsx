@@ -59,7 +59,10 @@ export function App() {
         target?.tagName === 'TEXTAREA' ||
         target?.isContentEditable === true;
 
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'a') {
+        event.preventDefault();
+        setAiPanelOpen(true);
+      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setPaletteOpen(true);
       } else if (event.key === '/' && !typing) {
@@ -168,6 +171,7 @@ export function App() {
           {[
             ['/', 'Focus search'],
             ['K / ⌘K', 'Command palette'],
+            ['Ctrl/Cmd + Shift + A', 'AI assistant'],
             ['Esc', 'Close panel or palette'],
             ['?', 'This help'],
             ['A / D', 'Approve / delete (Inbox)'],

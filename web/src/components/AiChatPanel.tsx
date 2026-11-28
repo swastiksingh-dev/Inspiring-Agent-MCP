@@ -3,7 +3,9 @@ import {
   ArrowUp,
   History,
   LoaderCircle,
+  Maximize2,
   MessageSquarePlus,
+  Minimize2,
   Settings2,
   Sparkles,
   Square,
@@ -12,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { api, type ItemSummary } from '../api/client.js';
 import { aiApi, streamAiChat, type AiEvent, type AiProposal, type AiQuestion } from '../api/ai.js';
 import { useMotionPreference } from '../motion/useReducedMotion.js';
 import {
@@ -25,6 +28,7 @@ import { useUiStore } from '../store.js';
 import { Markdown } from './Markdown.js';
 import { EditProposalCard } from './ai/EditProposalCard.js';
 import { McqCard } from './ai/McqCard.js';
+import { PlanCard } from './ai/PlanCard.js';
 import { Button } from './ui/Button.js';
 
 interface Entry {
@@ -38,6 +42,8 @@ interface Entry {
   question?: AiQuestion;
   proposal?: AiProposal;
   status?: 'pending' | 'applied' | 'discarded';
+  plan?: { steps: string[]; done: number };
+  compacted?: number;
   undoToken?: string | null;
   stopped?: boolean;
 }
@@ -51,6 +57,7 @@ interface Session {
 
 const SESSIONS_KEY = 'iam-ai-chats';
 const ACTIVE_KEY = 'iam-ai-active';
+const CONTEXT_KEY = 'iam-ai-context';
 const QUICK = [
   { label: 'Interview me about this folder', prompt: 'Interview me about this folder with a few multiple-choice questions, then draft its taste.md.' },
   { label: 'Interview me about this video', prompt: 'Look at the selected video and ask me what I like about it, then draft taste notes and comments.' },
@@ -94,6 +101,11 @@ export function AiChatPanel() {
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [contextLabel, setContextLabel] = useState('Whole library');
   const [showHistory, setShowHistory] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [savedContext, setSavedContext] = useState<{ folderId?: string; itemId?: string } | null>(null);
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [mentionItems, setMentionItems] = useState<ItemSummary[]>([]);
+  const [mentions, setMentions] = useState<Array<{ id: string; title: string }>>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const busy = Object.keys(pending).length > 0;
 
@@ -110,11 +122,25 @@ export function AiChatPanel() {
       setSessionId(active.id);
       setEntries(active.entries);
     }
+    try {
+      const raw = localStorage.getItem(CONTEXT_KEY);
+      if (raw) setSavedContext(JSON.parse(raw) as { folderId?: string; itemId?: string });
+    } catch {
+      // Ignore a corrupt saved context.
+    }
+    void api.listItems({ limit: 100 }).then((result) => setMentionItems(result.items)).catch(() => undefined);
   }, []);
 
   useEffect(() => {
     setContextLabel(context?.itemId ? 'Selected reference' : context?.folderId ? 'Current folder' : 'Whole library');
   }, [context?.itemId, context?.folderId]);
+
+  useEffect(() => {
+    const active = context ?? savedContext;
+    if (active?.itemId || active?.folderId) {
+      localStorage.setItem(CONTEXT_KEY, JSON.stringify(active));
+    }
+  }, [context?.itemId, context?.folderId, savedContext]);
 
   // Persist the active conversation. Debounced so streaming tokens do not thrash storage.
   useEffect(() => {
@@ -160,7 +186,14 @@ export function AiChatPanel() {
     }));
     try {
       await streamAiChat(
-        { messages: history, context, ...(answer ? { answer } : {}) },
+        {
+          messages: history,
+          context: {
+            ...(context ?? savedContext ?? {}),
+            itemIds: mentions.map((mention) => mention.id),
+          },
+          ...(answer ? { answer } : {}),
+        },
         (event: AiEvent) => {
           if (controller.signal.aborted) return;
           if (event.type === 'token') {
@@ -174,7 +207,14 @@ export function AiChatPanel() {
                 ...(entry.toolCalls ?? []),
                 { id: event.id ?? nextId(), name: event.name, input: event.input ?? {} },
               ],
+              plan: entry.plan
+                ? { ...entry.plan, done: Math.min(entry.plan.steps.length, entry.plan.done + 1) }
+                : entry.plan,
             }));
+          } else if (event.type === 'plan') {
+            patchEntry(assistantId, (entry) => ({ ...entry, plan: { steps: event.steps, done: 0 } }));
+          } else if (event.type === 'compacted') {
+            patchEntry(assistantId, (entry) => ({ ...entry, compacted: event.omitted }));
           } else if (event.type === 'question') {
             patchEntry(assistantId, (entry) => ({ ...entry, question: event.question }));
           } else if (event.type === 'edit') {
@@ -201,6 +241,8 @@ export function AiChatPanel() {
         Object.fromEntries(Object.entries(current).filter(([key]) => key !== assistantId)),
       );
       setDraft('');
+      setMentions([]);
+      setMentionQuery(null);
     }
   };
 
@@ -298,7 +340,9 @@ export function AiChatPanel() {
             initial={reduced ? { opacity: 0 } : 'hidden'}
             animate={reduced ? { opacity: 1 } : 'visible'}
             exit={reduced ? { opacity: 0 } : 'exit'}
-            className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-border bg-surface shadow-[0_0_80px_rgba(0,0,0,0.6)] sm:w-[min(480px,100vw)]"
+            className={`fixed inset-y-0 right-0 z-50 flex flex-col bg-surface shadow-[0_0_80px_rgba(0,0,0,0.6)] transition-[width] duration-200 ${
+              fullscreen ? 'w-full' : 'w-full border-l border-border sm:w-[min(480px,100vw)]'
+            }`}
           >
             <div className="relative flex items-center gap-2 border-b border-border px-4 py-3">
               <div className="pointer-events-none absolute inset-0 ascii-band opacity-40" aria-hidden="true" />
@@ -325,6 +369,15 @@ export function AiChatPanel() {
                 </AnimatePresence>
               </div>
               <div className="relative z-10 flex items-center gap-0.5">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  iconOnly
+                  aria-label={fullscreen ? 'Exit full screen' : 'Enter full screen'}
+                  onClick={() => setFullscreen((value) => !value)}
+                >
+                  {fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+                </Button>
                 <Button size="sm" variant="ghost" iconOnly aria-label="Chat history" onClick={() => setShowHistory((value) => !value)}>
                   <History size={16} />
                 </Button>
@@ -451,6 +504,10 @@ export function AiChatPanel() {
                                 </AnimatePresence>
                               </motion.div>
                             ) : null}
+                            {entry.plan ? <PlanCard steps={entry.plan.steps} done={entry.plan.done} /> : null}
+                            {entry.compacted ? (
+                              <p className="mono-label mb-2 text-warning">auto-compacted · {entry.compacted} older messages omitted</p>
+                            ) : null}
                             {entry.thinking ? (
                               <details className="mb-2 rounded-control border border-border bg-bg/60 px-2 py-1">
                                 <summary className="cursor-pointer font-mono text-[10px] uppercase tracking-wider text-muted">thinking · {entry.thinking.length} chars</summary>
@@ -498,13 +555,49 @@ export function AiChatPanel() {
             </div>
 
             <div className="border-t border-border p-3">
-              <div className="flex items-end gap-2 rounded-card border border-border bg-bg p-2 focus-within:border-accent">
+              <div className="relative flex items-end gap-2 rounded-card border border-border bg-bg p-2 focus-within:border-accent">
+                {mentionQuery !== null ? (
+                  <div className="absolute bottom-full left-0 right-0 z-20 mb-2 max-h-56 overflow-y-auto rounded-card border border-border bg-raised p-1 shadow-2xl">
+                    <p className="mono-label px-2 py-1">Reference a video · @mention</p>
+                    {mentionItems
+                      .filter((item) => item.title.toLowerCase().includes(mentionQuery.toLowerCase()))
+                      .slice(0, 6)
+                      .map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            const at = draft.lastIndexOf('@');
+                            setDraft(`${draft.slice(0, at)}@${item.title} `);
+                            setMentions((current) =>
+                              current.some((m) => m.id === item.id)
+                                ? current
+                                : [...current, { id: item.id, title: item.title }],
+                            );
+                            setMentionQuery(null);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-[12px] text-text hover:bg-accent/10"
+                        >
+                          <span className="truncate">{item.title}</span>
+                          <span className="mono-label ml-auto">{item.type}</span>
+                        </button>
+                      ))}
+                    {mentions.length ? (
+                      <p className="mono-label px-2 py-1 text-accent">{mentions.length} attached</p>
+                    ) : null}
+                  </div>
+                ) : null}
                 <textarea
                   value={draft}
                   rows={2}
                   aria-label="Message your AI assistant"
                   placeholder={configured === false ? 'Connect an endpoint in Settings…' : 'Ask anything — several questions can run at once…'}
-                  onChange={(event) => setDraft(event.target.value)}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setDraft(value);
+                    const at = value.lastIndexOf('@');
+                    setMentionQuery(at >= 0 ? value.slice(at + 1) : null);
+                  }}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' && !event.shiftKey) {
                       event.preventDefault();

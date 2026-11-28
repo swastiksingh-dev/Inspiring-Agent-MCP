@@ -905,6 +905,9 @@ export function getSettings(db: Database, homeDir: string): Settings {
     aiSupportsImages: read('ai_supports_images', false),
     aiTimeoutMs: read('ai_timeout_ms', 180_000),
     aiAllowPrivate: read('ai_allow_private', false),
+    aiAutoCompact: read('ai_auto_compact', true),
+    aiMaxContextMessages: read('ai_max_context_messages', 12),
+    aiAgentSteps: read('ai_agent_steps', 8),
   };
 }
 

@@ -1,5 +1,5 @@
 import { Check, KeyRound, ListFilter, Sparkles, Wifi } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { aiApi, type AiSettings } from '../../api/ai.js';
 import { Button } from '../ui/Button.js';
 import { Field, Input } from '../ui/Input.js';
@@ -20,6 +20,14 @@ export function AiSettingsSection() {
   const [saving, setSaving] = useState(false);
   const [models, setModels] = useState<Array<{ id: string; label: string }>>([]);
   const [loadingModels, setLoadingModels] = useState(false);
+  const [autoCompact, setAutoCompact] = useState(true);
+  const [maxContextMessages, setMaxContextMessages] = useState(12);
+  const [agentSteps, setAgentSteps] = useState(8);
+  // A slow settings fetch must never overwrite what the user just typed.
+  const dirty = useRef(false);
+  const touch = (): void => {
+    dirty.current = true;
+  };
 
   const loadModels = async (): Promise<void> => {
     setLoadingModels(true);
@@ -38,12 +46,17 @@ export function AiSettingsSection() {
   useEffect(() => {
     void aiApi.settings().then((value) => {
       setSettings(value);
-      setProtocol(value.protocol);
-      setBaseUrl(value.baseUrl);
-      setModel(value.model);
-      setSupportsImages(value.supportsImages);
-      setAllowPrivate(value.allowPrivate);
-      setTimeoutMs(value.timeoutMs);
+      if (!dirty.current) {
+        setProtocol(value.protocol);
+        setBaseUrl(value.baseUrl);
+        setModel(value.model);
+        setSupportsImages(value.supportsImages);
+        setAllowPrivate(value.allowPrivate);
+        setTimeoutMs(value.timeoutMs);
+        setAutoCompact(value.autoCompact);
+        setMaxContextMessages(value.maxContextMessages);
+        setAgentSteps(value.agentSteps);
+      }
       if (value.configured) void loadModels();
     }).catch(() => undefined);
   }, []);
@@ -58,6 +71,9 @@ export function AiSettingsSection() {
         supportsImages,
         allowPrivate,
         timeoutMs,
+        autoCompact,
+        maxContextMessages,
+        agentSteps,
         ...(apiKey ? { apiKey } : {}),
       });
       setSettings(next);
@@ -86,7 +102,7 @@ export function AiSettingsSection() {
   };
 
   return (
-    <section className="mb-5 rounded-card border border-border bg-surface p-5">
+    <section className="mb-5 rounded-card border border-border bg-surface p-5" onInput={touch} onChange={touch}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="mono-label mb-1 flex items-center gap-2"><Sparkles size={14} /> AI connection</h2>
@@ -172,6 +188,19 @@ export function AiSettingsSection() {
         <Field label="Timeout (ms)">
           <Input type="number" min={5000} max={300000} step={5000} value={timeoutMs} onChange={(event) => setTimeoutMs(Number(event.target.value))} aria-label="AI timeout" className="w-28 font-mono text-[12px]" />
         </Field>
+        <Field label="Context messages" hint="Auto-compact keeps this many recent turns.">
+          <Input type="number" min={4} max={60} value={maxContextMessages} onChange={(event) => setMaxContextMessages(Number(event.target.value))} aria-label="Context messages" className="w-24 font-mono text-[12px]" />
+        </Field>
+        <Field label="Agent steps" hint="Max tool rounds per answer.">
+          <Input type="number" min={1} max={12} value={agentSteps} onChange={(event) => setAgentSteps(Number(event.target.value))} aria-label="Agent steps" className="w-24 font-mono text-[12px]" />
+        </Field>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-6">
+        <label className="flex items-center gap-2 text-[13px] text-text">
+          <input type="checkbox" checked={autoCompact} onChange={(event) => setAutoCompact(event.target.checked)} className="h-4 w-4 accent-[var(--color-accent)]" />
+          Auto-compact long chats
+        </label>
+        <span className="font-mono text-[11px] text-muted">Shortcut: Ctrl/Cmd + Shift + A opens the assistant</span>
       </div>
 
       <div className="mt-5 flex flex-wrap gap-2">

@@ -2,6 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { applyProposal, revertProposal } from '../ai/apply.js';
 import { runChat, testConnection } from '../ai/client.js';
+import { clearSecret } from '../ai/secrets.js';
+import { putSetting } from '../db/repos.js';
 import { listModels } from '../ai/models.js';
 import { getAiSettings, putAiSettings } from '../ai/settings.js';
 import type { AppDeps } from './app.js';
@@ -36,10 +38,20 @@ export function registerAiRoutes(app: FastifyInstance, deps: AppDeps): void {
         supportsImages: z.boolean().optional(),
         timeoutMs: z.number().int().min(5000).max(300000).optional(),
         allowPrivate: z.boolean().optional(),
+        autoCompact: z.boolean().optional(),
+        maxContextMessages: z.number().int().min(4).max(60).optional(),
+        agentSteps: z.number().int().min(1).max(12).optional(),
         apiKey: z.string().max(4000).optional(),
       })
       .parse(request.body);
     return putAiSettings(ctx, body);
+  });
+
+  app.delete('/api/ai/settings', async () => {
+    putSetting(ctx.db, 'ai_base_url', '');
+    putSetting(ctx.db, 'ai_model', '');
+    await clearSecret(ctx.config.homeDir);
+    return getAiSettings(ctx);
   });
 
   app.post('/api/ai/test', async () => testConnection(ctx));

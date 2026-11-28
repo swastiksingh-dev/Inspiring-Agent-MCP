@@ -7,6 +7,9 @@ export interface AiSettings {
   supportsImages: boolean;
   timeoutMs: number;
   allowPrivate: boolean;
+  autoCompact: boolean;
+  maxContextMessages: number;
+  agentSteps: number;
   configured: boolean;
   keyMasked: string | null;
 }
@@ -39,6 +42,8 @@ export type AiEvent =
   | { type: 'token'; text: string }
   | { type: 'thinking'; text: string }
   | { type: 'tool_done'; name: string; id: string; input: Record<string, unknown> }
+  | { type: 'plan'; steps: string[] }
+  | { type: 'compacted'; omitted: number }
   | { type: 'question'; question: AiQuestion }
   | { type: 'edit'; proposal: AiProposal }
   | { type: 'done'; stopReason: string }
@@ -63,6 +68,9 @@ export const aiApi = {
     });
     if (!response.ok) await fail(response);
     return (await response.json()) as AiSettings;
+  },
+  disconnect: async (): Promise<void> => {
+    await fetch('/api/ai/settings', { method: 'DELETE' });
   },
   models: async (): Promise<{ models: Array<{ id: string; label: string }>; protocol: 'openai' | 'anthropic' }> => {
     const response = await fetch('/api/ai/models');
@@ -101,7 +109,7 @@ export const aiApi = {
 export async function streamAiChat(
   input: {
     messages: AiChatMessage[];
-    context?: { folderId?: string; itemId?: string };
+    context?: { folderId?: string; itemId?: string; itemIds?: string[] };
     answer?: { questionId: string; values: string[] };
   },
   onEvent: (event: AiEvent) => void,
