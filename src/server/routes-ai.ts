@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { applyProposal } from '../ai/apply.js';
+import { applyProposal, revertProposal } from '../ai/apply.js';
 import { runChat, testConnection } from '../ai/client.js';
+import { listModels } from '../ai/models.js';
 import { getAiSettings, putAiSettings } from '../ai/settings.js';
 import type { AppDeps } from './app.js';
 
@@ -43,6 +44,8 @@ export function registerAiRoutes(app: FastifyInstance, deps: AppDeps): void {
 
   app.post('/api/ai/test', async () => testConnection(ctx));
 
+  app.get('/api/ai/models', async () => listModels(ctx));
+
   app.post('/api/ai/chat', async (request, reply) => {
     const body = z
       .object({
@@ -63,23 +66,38 @@ export function registerAiRoutes(app: FastifyInstance, deps: AppDeps): void {
       connection: 'keep-alive',
       'x-accel-buffering': 'no',
     });
+    const controller = new AbortController();
+    reply.raw.once('close', () => controller.abort());
+    const heartbeat = setInterval(() => {
+      if (!reply.raw.writableEnded && !controller.signal.aborted) reply.raw.write(': heartbeat\n\n');
+    }, 15_000);
+    heartbeat.unref?.();
     const send = (type: string, data: unknown): void => {
-      if (!reply.raw.writableEnded) {
+      if (!reply.raw.writableEnded && !controller.signal.aborted) {
         reply.raw.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
       }
     };
     try {
-      await runChat(ctx, body, (event) => send(event.type, event));
+      await runChat(ctx, { ...body, signal: controller.signal }, (event) => send(event.type, event));
     } catch (error) {
       // Never include a key, stack trace or endpoint credentials in the stream.
-      const message = error instanceof Error ? error.message : 'The AI request failed.';
-      send('error', { message: message.slice(0, 500) });
+      if (controller.signal.aborted) {
+        send('done', { stopReason: 'cancelled' });
+      } else {
+        const message = error instanceof Error ? error.message : 'The AI request failed.';
+        send('error', { message: message.slice(0, 500) });
+      }
     } finally {
+      clearInterval(heartbeat);
       reply.raw.end();
     }
   });
 
   app.post('/api/ai/apply', async (request) => applyProposal(ctx, request.body));
+  app.post('/api/ai/revert', async (request) => {
+    const { token } = z.object({ token: z.string().min(1) }).parse(request.body);
+    return revertProposal(ctx, token);
+  });
 
   app.delete('/api/ai/session', async () => ({ ok: true }));
 }

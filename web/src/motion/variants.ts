@@ -119,3 +119,43 @@ export const approveSweep: Variants = {
   rest: { opacity: 1, x: 0 },
   exit: { opacity: 0, x: 48, transition: { duration: dur.med, ease: easeInOut } },
 };
+
+/** AI panel (v1.1): entrance, working state and message choreography. */
+export const panelSlide: Variants = {
+  hidden: { opacity: 0, x: '100%', scale: 0.98 },
+  visible: { opacity: 1, x: 0, scale: 1, transition: { ...springSoft, opacity: { duration: dur.med } } },
+  exit: { opacity: 0, x: '100%', scale: 0.98, transition: { duration: 0.16, ease: easeInOut } },
+};
+
+export const aiMessage: Variants = {
+  hidden: { opacity: 0, y: 14, scale: 0.97, rotate: -0.4 },
+  visible: { opacity: 1, y: 0, scale: 1, rotate: 0, transition: { ...springSoft, opacity: { duration: dur.fast } } },
+  exit: { opacity: 0, scale: 0.98, transition: { duration: dur.fast } },
+};
+
+export const toolChip: Variants = {
+  hidden: { opacity: 0, scale: 0.8, y: 4 },
+  visible: { opacity: 1, scale: 1, y: 0, transition: springSnappy },
+  exit: { opacity: 0, scale: 0.8, transition: { duration: 0.1 } },
+};
+
+export const contextChip: Variants = {
+  hidden: { opacity: 0, y: -4 },
+  visible: { opacity: 1, y: 0, transition: springSnappy },
+  exit: { opacity: 0, y: 4, transition: { duration: 0.1 } },
+};
+
+export const quickStagger: Variants = {
+  hidden: {},
+  visible: { transition: { staggerChildren: 0.05, delayChildren: 0.12 } },
+};
+
+export const navIndicator: Variants = {
+  rest: { opacity: 0, scaleY: 0.6 },
+  active: { opacity: 1, scaleY: 1, transition: springSnappy },
+};
+
+export const badgePop: Variants = {
+  hidden: { opacity: 0, scale: 0.6 },
+  visible: { opacity: 1, scale: 1, transition: springSnappy },
+};

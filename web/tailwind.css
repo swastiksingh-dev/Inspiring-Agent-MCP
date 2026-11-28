@@ -297,6 +297,41 @@
   animation: iam-toast-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* AI panel: a calm "working" ribbon and a typing caret. Both are opacity/transform only. */
+@keyframes iam-ai-scan {
+  0% { transform: translateX(-100%); opacity: 0; }
+  15% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translateX(100%); opacity: 0; }
+}
+
+@keyframes iam-caret {
+  0%, 45% { opacity: 1; }
+  50%, 95% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes iam-ai-halo {
+  0%, 100% { opacity: 0.15; transform: scale(0.96); }
+  50% { opacity: 0.4; transform: scale(1.04); }
+}
+
+.iam-ai-scan {
+  animation: iam-ai-scan 1.8s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+.iam-caret {
+  animation: iam-caret 1s steps(1, end) infinite;
+}
+
+.iam-ai-halo {
+  animation: iam-ai-halo 2.4s ease-in-out infinite;
+}
+
+.iam-spin {
+  animation: iam-spin 1s linear infinite;
+}
+
 /* Motion design §4 — both sources kill non-essential motion. */
 [data-motion='reduced'] *,
 [data-motion='reduced'] *::before,

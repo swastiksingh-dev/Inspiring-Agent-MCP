@@ -903,7 +903,7 @@ export function getSettings(db: Database, homeDir: string): Settings {
     aiBaseUrl: read('ai_base_url', ''),
     aiModel: read('ai_model', ''),
     aiSupportsImages: read('ai_supports_images', false),
-    aiTimeoutMs: read('ai_timeout_ms', 60_000),
+    aiTimeoutMs: read('ai_timeout_ms', 180_000),
     aiAllowPrivate: read('ai_allow_private', false),
   };
 }

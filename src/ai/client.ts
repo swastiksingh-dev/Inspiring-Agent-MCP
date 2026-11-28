@@ -11,6 +11,7 @@ export interface ChatInput {
   messages: AiChatMessage[];
   context?: { folderId?: string; itemId?: string };
   answer?: { questionId: string; values: string[] };
+  signal?: AbortSignal;
 }
 
 export type ChatEvent =
@@ -123,11 +124,15 @@ export async function runChat(ctx: CoreContext, input: ChatInput, emit: Emitter)
         key,
         messages,
         tools: TOOLS,
-        maxTokens: 2048,
+        maxTokens: 4096,
         timeoutMs: settings.timeoutMs,
         system: AI_INSTRUCTIONS,
+        signal: input.signal,
       },
       (event: ProviderEvent) => {
+        if (input.signal?.aborted) {
+          throw new AppError('AI_CANCELLED', 499, 'Stopped by the user.');
+        }
         if (event.type === 'token') {
           text += event.text;
           emit({ type: 'token', text: event.text });
@@ -187,12 +192,12 @@ export async function testConnection(ctx: CoreContext): Promise<{ ok: true; mode
       key,
       messages: [{ role: 'user', content: 'Reply with exactly: OK' }],
       tools: [],
-      maxTokens: 16,
+      maxTokens: 512,
       timeoutMs: settings.timeoutMs,
       system: 'You are a connectivity test. Reply with exactly: OK',
     },
     (event) => {
-      if (event.type === 'token') reply += event.text;
+      if (event.type === 'token' || event.type === 'thinking') reply += event.text;
     },
   );
   if (!reply.trim()) {

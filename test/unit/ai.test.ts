@@ -2,10 +2,12 @@ import { promises as fsp } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runChat, testConnection } from '../../src/ai/client.js';
-import { applyProposal } from '../../src/ai/apply.js';
+import { applyProposal, revertProposal } from '../../src/ai/apply.js';
+import { listModels } from '../../src/ai/models.js';
+import { executeTool } from '../../src/ai/tools.js';
 import { assertEndpoint, getAiSettings, putAiSettings } from '../../src/ai/settings.js';
 import { maskSecret, readSecret, saveSecret } from '../../src/ai/secrets.js';
-import { createFolder } from '../../src/core/folders.js';
+import { createFolder, readFolderTaste } from '../../src/core/folders.js';
 import { addComment, createItem } from '../../src/core/items.js';
 import { getItemById } from '../../src/db/repos.js';
 import { tempCtx } from './support.js';
@@ -23,6 +25,11 @@ function sse(res: import('node:http').ServerResponse, frames: string[]): void {
 
 function startMock(): Promise<void> {
   mock = createServer((req, res) => {
+    if (req.method === 'GET' && req.url?.endsWith('/models')) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ data: [{ id: 'mock-model', display_name: 'Mock Model' }] }));
+      return;
+    }
     let body = '';
     req.on('data', (chunk: Buffer) => {
       body += chunk.toString();
@@ -90,6 +97,8 @@ describe('AI settings and secrets', () => {
     expect(settings.configured).toBe(true);
     expect(settings.keyMasked).toBe('sk-…7890');
     expect(JSON.stringify(settings)).not.toContain('sk-test-key-1234567890');
+    const models = await listModels(harness.ctx);
+    expect(models.models).toContainEqual({ id: 'mock-model', label: 'Mock Model' });
   });
 
   it('encrypts the key at rest and decrypts it for use', async () => {
@@ -135,6 +144,10 @@ describe('AI chat with a mock endpoint', () => {
       content: '# Taste: Launch Videos\n\n## What I like here\n- Fast cuts\n',
     });
     expect(taste.ok).toBe(true);
+    expect(taste.undoToken).toBeTruthy();
+    await revertProposal(harness.ctx, taste.undoToken);
+    const restored = await readFolderTaste(harness.ctx, folder.id);
+    expect(restored.content).not.toContain('Fast cuts');
     const note = await applyProposal(harness.ctx, {
       kind: 'note',
       title: 'Idea',
@@ -145,6 +158,25 @@ describe('AI chat with a mock endpoint', () => {
     const item = getItemById(harness.ctx.db, note.id ?? '');
     expect(item?.createdBy).toBe('agent');
     expect(item?.agentName).toBe('in-app-ai');
+  });
+});
+
+describe('reference lookup', () => {
+  it('resolves a guessed title/slug to the real item instead of failing', async () => {
+    const folder = await createFolder(harness.ctx, { name: 'Launch Videos' });
+    const item = await createItem(harness.ctx, {
+      type: 'video',
+      title: 'Anthropic IPO Launch',
+      filePath: `library/${folder.path}/clip.mp4`,
+      analysisStatus: 'done',
+    });
+    const result = await executeTool(
+      harness.ctx,
+      { id: 'c1', name: 'get_item', input: { itemId: 'anthropic-ipo-launch' } },
+      false,
+    );
+    expect(result.content).toContain(item.id);
+    expect(result.content).toContain('Anthropic IPO Launch');
   });
 });
 

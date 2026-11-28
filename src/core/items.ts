@@ -352,3 +352,14 @@ export async function addComment(
   ctx.events.emit('item.updated', { id: itemId, comment: comment.id });
   return comment;
 }
+
+/** Remove a comment (used by the AI revert action). */
+export async function removeComment(ctx: CoreContext, itemId: string, commentId: string): Promise<void> {
+  const item = getItemById(ctx.db, itemId);
+  if (!item) throw itemNotFound(itemId);
+  const remaining = item.comments.filter((comment) => comment.id !== commentId);
+  if (remaining.length === item.comments.length) return;
+  updateItemRow(ctx.db, itemId, { comments: remaining });
+  await writeSidecar(ctx, getItemById(ctx.db, itemId) as Item);
+  ctx.events.emit('item.updated', { id: itemId, comment: commentId, removed: true });
+}

@@ -107,6 +107,20 @@ test('AI assistant panel opens from the top bar and closes with Escape', async (
   await expect(panel).toHaveCount(0);
 });
 
+test('AI panel header buttons respond (history, new chat, settings)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open AI assistant' }).click();
+  const panel = page.getByRole('dialog', { name: 'AI assistant' });
+  await expect(panel).toBeVisible();
+  await panel.getByRole('button', { name: 'Chat history' }).click();
+  await expect(panel.getByText('Saved chats', { exact: true })).toBeVisible();
+  await panel.getByRole('button', { name: 'New chat', exact: true }).first().click();
+  await expect(page.getByText('New chat ready')).toBeVisible();
+  await panel.getByRole('button', { name: 'AI settings', exact: true }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.getByRole('heading', { name: /Settings & Backup/ })).toBeVisible();
+});
+
 test('no console errors across the shell', async ({ page }) => {
   const errors: string[] = [];
   page.on('console', (message) => {

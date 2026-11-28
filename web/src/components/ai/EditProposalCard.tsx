@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { Check, FilePenLine, X } from 'lucide-react';
+import { Check, FilePenLine, RotateCcw, X } from 'lucide-react';
 import type { AiProposal } from '../../api/ai.js';
 import { useMotionPreference } from '../../motion/useReducedMotion.js';
 import { Button } from '../ui/Button.js';
@@ -10,12 +10,16 @@ export function EditProposalCard({
   onDiscard,
   busy,
   status,
+  undoToken,
+  onRevert,
 }: {
   proposal: AiProposal;
   onApply: () => void;
   onDiscard: () => void;
   busy: boolean;
   status: 'pending' | 'applied' | 'discarded';
+  undoToken?: string | null;
+  onRevert?: () => void;
 }) {
   const reduced = useMotionPreference();
   const label = {
@@ -29,11 +33,18 @@ export function EditProposalCard({
   if (status !== 'pending') {
     return (
       <motion.div
-        initial={reduced ? false : { opacity: 0 }}
-        animate={{ opacity: 1 }}
-        className="my-3 rounded-card border border-border bg-bg px-3 py-2 font-mono text-[11px] uppercase tracking-wider text-muted"
+        initial={reduced ? false : { opacity: 0, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="my-3 flex items-center gap-3 rounded-card border border-border bg-bg px-3 py-2 font-mono text-[11px] uppercase tracking-wider text-muted"
       >
-        {status === 'applied' ? <span className="text-success">✓ Applied {label}</span> : '✕ Discarded'}
+        <span className={status === 'applied' ? 'text-success' : ''}>
+          {status === 'applied' ? `✓ Applied ${label}` : '✕ Discarded'}
+        </span>
+        {status === 'applied' && undoToken && onRevert ? (
+          <Button size="sm" variant="ghost" onClick={onRevert} className="ml-auto normal-case tracking-normal">
+            <RotateCcw size={12} /> Revert
+          </Button>
+        ) : null}
       </motion.div>
     );
   }

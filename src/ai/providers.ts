@@ -21,10 +21,12 @@ export interface ProviderRequest {
   maxTokens: number;
   timeoutMs: number;
   system: string;
+  signal?: AbortSignal;
 }
 
 export type ProviderEvent =
   | { type: 'token'; text: string }
+  | { type: 'thinking'; text: string }
   | { type: 'tool'; call: AiToolCall }
   | { type: 'done' };
 
@@ -109,7 +111,7 @@ export async function streamOpenAi(req: ProviderRequest, emit: Emitter): Promise
       max_tokens: req.maxTokens,
       stream: true,
     }),
-    signal: AbortSignal.timeout(req.timeoutMs),
+    signal: req.signal ?? AbortSignal.timeout(req.timeoutMs),
     redirect: 'error',
   });
   if (!response.ok) {
@@ -123,6 +125,7 @@ export async function streamOpenAi(req: ProviderRequest, emit: Emitter): Promise
       choices?: Array<{
         delta?: {
           content?: string;
+          reasoning?: string;
           tool_calls?: Array<{
             index: number;
             id?: string;
@@ -137,6 +140,9 @@ export async function streamOpenAi(req: ProviderRequest, emit: Emitter): Promise
       return;
     }
     const delta = parsed.choices?.[0]?.delta;
+    // OpenRouter reasoning models stream thinking in `reasoning`; surface it
+    // instead of dropping it, so short token budgets still produce a reply.
+    if (delta?.reasoning) emit({ type: 'thinking', text: delta.reasoning });
     if (delta?.content) emit({ type: 'token', text: delta.content });
     for (const call of delta?.tool_calls ?? []) {
       const current = partials.get(call.index) ?? { id: '', name: '', args: '' };
@@ -211,7 +217,7 @@ export async function streamAnthropic(req: ProviderRequest, emit: Emitter): Prom
       max_tokens: req.maxTokens,
       stream: true,
     }),
-    signal: AbortSignal.timeout(req.timeoutMs),
+    signal: req.signal ?? AbortSignal.timeout(req.timeoutMs),
     redirect: 'error',
   });
   if (!response.ok) {
@@ -263,5 +269,14 @@ export function streamProvider(
   req: ProviderRequest,
   emit: Emitter,
 ): Promise<void> {
-  return protocol === 'anthropic' ? streamAnthropic(req, emit) : streamOpenAi(req, emit);
+  // One controller for both the timeout and the caller's Stop button.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error('timeout')), req.timeoutMs);
+  const onAbort = () => controller.abort(new Error('stopped'));
+  req.signal?.addEventListener('abort', onAbort, { once: true });
+  const run = protocol === 'anthropic' ? streamAnthropic : streamOpenAi;
+  return run({ ...req, signal: controller.signal }, emit).finally(() => {
+    clearTimeout(timer);
+    req.signal?.removeEventListener('abort', onAbort);
+  });
 }

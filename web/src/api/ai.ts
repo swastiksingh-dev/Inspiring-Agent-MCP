@@ -37,6 +37,7 @@ export interface AiProposal {
 
 export type AiEvent =
   | { type: 'token'; text: string }
+  | { type: 'thinking'; text: string }
   | { type: 'tool_done'; name: string; id: string; input: Record<string, unknown> }
   | { type: 'question'; question: AiQuestion }
   | { type: 'edit'; proposal: AiProposal }
@@ -63,19 +64,33 @@ export const aiApi = {
     if (!response.ok) await fail(response);
     return (await response.json()) as AiSettings;
   },
+  models: async (): Promise<{ models: Array<{ id: string; label: string }>; protocol: 'openai' | 'anthropic' }> => {
+    const response = await fetch('/api/ai/models');
+    if (!response.ok) await fail(response);
+    return (await response.json()) as { models: Array<{ id: string; label: string }>; protocol: 'openai' | 'anthropic' };
+  },
   test: async (): Promise<{ ok: true; model: string }> => {
     const response = await fetch('/api/ai/test', { method: 'POST' });
     if (!response.ok) await fail(response);
     return (await response.json()) as { ok: true; model: string };
   },
-  apply: async (payload: Record<string, unknown>): Promise<{ ok: true; id?: string; status?: string }> => {
+  apply: async (payload: Record<string, unknown>): Promise<{ ok: true; id?: string; status?: string; undoToken: string }> => {
     const response = await fetch('/api/ai/apply', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(payload),
     });
     if (!response.ok) await fail(response);
-    return (await response.json()) as { ok: true; id?: string; status?: string };
+    return (await response.json()) as { ok: true; id?: string; status?: string; undoToken: string };
+  },
+  revert: async (token: string): Promise<{ ok: true; reverted: string }> => {
+    const response = await fetch('/api/ai/revert', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token }),
+    });
+    if (!response.ok) await fail(response);
+    return (await response.json()) as { ok: true; reverted: string };
   },
   clear: async (): Promise<void> => {
     await fetch('/api/ai/session', { method: 'DELETE' });
@@ -90,11 +105,13 @@ export async function streamAiChat(
     answer?: { questionId: string; values: string[] };
   },
   onEvent: (event: AiEvent) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   const response = await fetch('/api/ai/chat', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(input),
+    signal,
   });
   if (!response.ok) await fail(response);
   if (!response.body) throw new Error('The AI endpoint returned no stream.');

@@ -1,4 +1,4 @@
-import { Check, KeyRound, Sparkles, Wifi } from 'lucide-react';
+import { Check, KeyRound, ListFilter, Sparkles, Wifi } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { aiApi, type AiSettings } from '../../api/ai.js';
 import { Button } from '../ui/Button.js';
@@ -15,9 +15,25 @@ export function AiSettingsSection() {
   const [apiKey, setApiKey] = useState('');
   const [supportsImages, setSupportsImages] = useState(false);
   const [allowPrivate, setAllowPrivate] = useState(false);
-  const [timeoutMs, setTimeoutMs] = useState(60_000);
+  const [timeoutMs, setTimeoutMs] = useState(180_000);
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [models, setModels] = useState<Array<{ id: string; label: string }>>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
+
+  const loadModels = async (): Promise<void> => {
+    setLoadingModels(true);
+    try {
+      const result = await aiApi.models();
+      setModels(result.models);
+      setProtocol(result.protocol);
+      setModel((current) => current || result.models[0]?.id || '');
+    } catch (error) {
+      pushToast({ title: 'Model list unavailable', message: (error as Error).message, tone: 'error' });
+    } finally {
+      setLoadingModels(false);
+    }
+  };
 
   useEffect(() => {
     void aiApi.settings().then((value) => {
@@ -28,6 +44,7 @@ export function AiSettingsSection() {
       setSupportsImages(value.supportsImages);
       setAllowPrivate(value.allowPrivate);
       setTimeoutMs(value.timeoutMs);
+      if (value.configured) void loadModels();
     }).catch(() => undefined);
   }, []);
 
@@ -94,14 +111,46 @@ export function AiSettingsSection() {
             <option value="anthropic">Anthropic Messages</option>
           </select>
         </Field>
-        <Field label="Model" hint="Whatever name your endpoint expects.">
-          <Input value={model} onChange={(event) => setModel(event.target.value)} placeholder="gpt-4o-mini / claude-… / llama3" aria-label="AI model" />
+        <Field label="Model" hint="Fetch the list, or type a model name.">
+          <div className="flex gap-2">
+            <Input
+              list="ai-model-options"
+              value={model}
+              onChange={(event) => setModel(event.target.value)}
+              placeholder="gpt-4o-mini / claude-… / llama3"
+              aria-label="AI model"
+            />
+            <datalist id="ai-model-options">
+              {models.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
+            </datalist>
+            <Button
+              size="sm"
+              variant="secondary"
+              iconOnly
+              aria-label="Fetch available models"
+              title="Fetch available models"
+              loading={loadingModels}
+              onClick={() => void loadModels()}
+            >
+              <ListFilter size={14} />
+            </Button>
+          </div>
         </Field>
       </div>
 
       <div className="mt-4">
         <Field label="Endpoint base URL" hint="e.g. https://api.openai.com/v1 or http://127.0.0.1:8080/v1">
-          <Input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder="https://api.example.com/v1" aria-label="AI endpoint" className="font-mono text-[12px]" />
+          <Input
+            value={baseUrl}
+            onChange={(event) => setBaseUrl(event.target.value)}
+            onBlur={() => {
+              if (/anthropic/i.test(baseUrl)) setProtocol('anthropic');
+              else if (/openai/i.test(baseUrl)) setProtocol('openai');
+            }}
+            placeholder="https://api.example.com/v1"
+            aria-label="AI endpoint"
+            className="font-mono text-[12px]"
+          />
         </Field>
       </div>
 
