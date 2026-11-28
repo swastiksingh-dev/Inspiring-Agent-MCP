@@ -37,10 +37,10 @@ export function SoundStrip({ item, onSeek }: { item: ItemDetail; onSeek: (second
           {item.audio.warnings.map((warning) => <li key={warning}>· {warning}</li>)}
         </ul>
       ) : null}
-      {item.audio.peakMoments.length ? (
+      {(item.audio.peakMoments ?? []).length ? (
         <p className="mt-3 flex flex-wrap items-center gap-1 font-mono text-[10px] text-muted">
           <Activity size={11} className="text-accent" /> Sound changes:
-          {item.audio.peakMoments.slice(0, 8).map((time) => (
+          {(item.audio.peakMoments ?? []).slice(0, 8).map((time) => (
             <button key={time} type="button" onClick={() => onSeek(time)} className="rounded bg-raised px-1.5 py-0.5 text-accent hover:bg-accent/10">
               {time.toFixed(1)}s
             </button>

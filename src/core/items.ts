@@ -312,7 +312,8 @@ export async function getItemDetail(
     soundMapPath: item.filePath
       ? toAbsolute(ctx, `${analysisDir(item.filePath)}/sound-map.jpg`)
       : null,
-    audio,
+    // The UI consumes `peakMoments`; the analysis cache stores the same list as `peaks`.
+    audio: audio ? { ...audio, peakMoments: audio.peaks ?? [] } : null,
     analysis: await readAnalysis(ctx, item),
     usage: usageStats(ctx.db, id),
     folderPath: folder?.path ?? null,
