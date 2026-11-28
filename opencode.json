@@ -19,9 +19,8 @@
   "mcp": {
     "servers": {
       "inspiring-agent": {
-        "type": "local",
-        "command": ["wscript.exe", "D:\\Inspiring Agent MCP\\mcp-hidden.vbs"],
-        "cwd": ".",
+        "type": "remote",
+        "url": "http://127.0.0.1:4747/mcp",
         "timeout": 30000
       }
     }
