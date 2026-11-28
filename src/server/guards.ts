@@ -63,10 +63,13 @@ export function installGuards(app: FastifyInstance): void {
       });
     }
     const fastifyError = error as Error & { code?: string; statusCode?: number };
-    if (fastifyError.code === 'FST_REQ_FILE_TOO_LARGE') {
+    if (
+      fastifyError.code === 'FST_REQ_FILE_TOO_LARGE' ||
+      fastifyError.code === 'FST_ERR_CTP_BODY_TOO_LARGE'
+    ) {
       return reply
         .code(413)
-        .send({ error: { code: 'PAYLOAD_TOO_LARGE', message: 'File exceeds the upload limit.' } });
+        .send({ error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body exceeds the size limit.' } });
     }
     if (fastifyError.statusCode === 400 || fastifyError.statusCode === 415) {
       return reply.code(fastifyError.statusCode ?? 400).send({

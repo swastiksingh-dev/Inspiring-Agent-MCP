@@ -481,7 +481,10 @@ export function countItems(db: Database, filters: ItemFilters = {}): number {
 export function searchItems(db: Database, match: string, filters: ItemFilters = {}): Item[] {
   const where = itemWhere(filters);
   const clauses = where.sql ? [where.sql.slice(' WHERE '.length)] : [];
-  clauses.unshift('fts MATCH ?');
+  // FTS5 MATCH requires the real table name — an alias (`fts`) is rejected by
+  // SQLite with "no such column: fts", which silently pushed every search into
+  // the LIKE fallback (no tags/folder names, no multi-word queries).
+  clauses.unshift('items_fts MATCH ?');
   const params = [match, ...where.params];
   const sql =
     `SELECT i.*, f.path AS folder_path FROM items_fts fts ` +

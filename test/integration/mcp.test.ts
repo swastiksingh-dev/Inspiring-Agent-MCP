@@ -206,6 +206,23 @@ describe('MCP handshake and tools', () => {
     expect(
       (await call('save_item', { kind: 'url', title: 'Link', url: 'not-a-url' })).isError,
     ).toBe(true);
+
+    // Usage logging must validate the item instead of leaking a raw FK error.
+    const badUsage = await call('log_usage', { itemId: 'missing', purpose: 'x' });
+    expect(badUsage.isError).toBe(true);
+    expect(textOf(badUsage)).toMatch(/Item 'missing' not found/);
+  });
+
+  it('returns 413 for an oversized MCP request body', async () => {
+    const response = await fetch(`${h.url}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: 'x'.repeat(1024 * 1024 + 10),
+    });
+    expect(response.status).toBe(413);
+    expect(((await response.json()) as { error: { code: string } }).error.code).toBe(
+      'PAYLOAD_TOO_LARGE',
+    );
   });
 
   it('exposes all three resources and the use_my_taste prompt', async () => {
@@ -230,6 +247,10 @@ describe('MCP handshake and tools', () => {
       uri: 'inspiring://moodboard/does-not-exist',
     });
     expect(resourceText(missingBoard.contents)).toContain('not found');
+    // An unknown folder path must not silently fall back to the root taste.
+    await expect(
+      h.client.readResource({ uri: 'inspiring://folder/No%20Such%20Folder/taste' }),
+    ).rejects.toThrow(/not found/);
 
     const prompts = await h.client.listPrompts();
     expect(prompts.prompts.some((prompt) => prompt.name === 'use_my_taste')).toBe(true);

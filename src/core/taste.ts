@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { getFolderById, getFolderByPath } from '../db/repos.js';
-import type { CoreContext, Folder, TasteLevel } from '../types.js';
+import { AppError, type CoreContext, type Folder, type TasteLevel } from '../types.js';
 import { atomicWriteFile, safeJoin } from './paths.js';
 
 /** Exact template from STORAGE_AND_FILESYSTEM.md §3 (FR-LIB-04). */
@@ -90,5 +90,12 @@ export async function getInheritedTasteByPath(
   folderPath: string,
 ): Promise<TasteLevel[]> {
   const folder = getFolderByPath(ctx.db, folderPath);
-  return getInheritedTaste(ctx, folder?.id ?? '');
+  if (!folder) {
+    throw new AppError(
+      'NOT_FOUND',
+      404,
+      `Folder '${folderPath}' not found. Use list_folders or get_taste_profile to find a valid path.`,
+    );
+  }
+  return getInheritedTaste(ctx, folder.id);
 }

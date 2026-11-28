@@ -114,6 +114,30 @@ describe('items', () => {
     expect(getUsageHistory(harness.ctx, item.id).stats.good).toBe(1);
   });
 
+  it('searches tags and cross-field terms through FTS5, not the LIKE fallback', async () => {
+    const folder = await createFolder(harness.ctx, { name: 'Motion Systems' });
+    await createItem(harness.ctx, {
+      type: 'note',
+      title: 'Vercel launch',
+      description: 'Fast cuts and huge type',
+      tags: ['kinetic-typography'],
+      folderId: folder.id,
+      filePath: 'library/Motion Systems/vercel.md',
+      analysisStatus: 'done',
+    });
+
+    // Single-term, multi-word across fields, tag-only, and folder-path terms
+    // all fail under the old naive `includes()` fallback (no FTS) but are
+    // handled by a real FTS5 MATCH query.
+    expect(searchItemSummaries(harness.ctx, 'kinetic', { status: 'approved' }).items).toHaveLength(1);
+    expect(
+      searchItemSummaries(harness.ctx, 'vercel kinetic', { status: 'approved' }).items,
+    ).toHaveLength(1);
+    expect(
+      searchItemSummaries(harness.ctx, 'Motion Systems', { status: 'approved' }).items,
+    ).toHaveLength(1);
+  });
+
   it('paginates and filters items', async () => {
     for (let index = 0; index < 5; index += 1) {
       await createItem(harness.ctx, {

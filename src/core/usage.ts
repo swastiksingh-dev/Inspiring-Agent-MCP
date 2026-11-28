@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  getItemById,
   getLatestUnknownUsage,
   getUsageById,
   insertUsage,
@@ -10,7 +11,18 @@ import {
 } from '../db/repos.js';
 import { AppError, type CoreContext, type Outcome, type UsageRow } from '../types.js';
 
+function assertItemExists(ctx: CoreContext, itemId: string): void {
+  if (!getItemById(ctx.db, itemId)) {
+    throw new AppError(
+      'NOT_FOUND',
+      404,
+      `Item '${itemId}' not found. Use search_items or list_items to find it.`,
+    );
+  }
+}
+
 export function logFetch(ctx: CoreContext, itemId: string, agentName: string): void {
+  assertItemExists(ctx, itemId);
   const row: UsageRow = {
     id: randomUUID(),
     itemId,
@@ -30,6 +42,7 @@ export function logPurpose(
   agentName: string,
   purpose: string,
 ): { ok: true; usageId: string } {
+  assertItemExists(ctx, itemId);
   const existing = getLatestUnknownUsage(ctx.db, itemId, agentName);
   let usageId: string;
   if (existing) {
