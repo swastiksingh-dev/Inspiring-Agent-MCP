@@ -9,7 +9,7 @@ import {
   replaceFrames,
   wipeIndexData,
 } from '../db/repos.js';
-import type { CoreContext, Item, ItemFrame, ItemType } from '../types.js';
+import type { AiComment, CoreContext, Item, ItemFrame, ItemType } from '../types.js';
 import { readJsonFile } from './paths.js';
 import { readAnalysis, writeSidecar } from './items.js';
 import { ensureTasteFile, tasteTemplate } from './taste.js';
@@ -46,6 +46,7 @@ interface Sidecar {
   createdAt?: string;
   updatedAt?: string;
   originalName?: string | null;
+  comments?: AiComment[];
 }
 
 function toPosix(relative: string): string {
@@ -161,6 +162,7 @@ export async function rescanLibrary(
             ? 'done'
             : 'pending',
         analysisError: null,
+        comments: Array.isArray(sidecar.comments) ? sidecar.comments : [],
         trashed: false,
         createdAt: sidecar.createdAt ?? now,
         updatedAt: sidecar.updatedAt ?? now,

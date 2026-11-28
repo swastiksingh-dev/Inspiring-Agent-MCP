@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS items (
   analysis_status TEXT NOT NULL DEFAULT 'pending'
     CHECK (analysis_status IN ('pending','running','done','failed')),
   analysis_error TEXT,
+  comments TEXT NOT NULL DEFAULT '[]',
   trashed INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import type { Database } from 'better-sqlite3';
 import { SCHEMA_V1 } from './schema.js';
 
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;
 
 const rebuilt = new WeakSet<Database>();
 
@@ -67,6 +67,11 @@ export function migrate(db: Database): void {
       }
     }
     db.exec(SCHEMA_V1);
+    // v2 adds AI comments. SCHEMA_V1 already includes it for fresh databases;
+    // this ALTER upgrades libraries created by v1 in place.
+    if (!columns(db, 'items').includes('comments')) {
+      db.exec("ALTER TABLE items ADD COLUMN comments TEXT NOT NULL DEFAULT '[]'");
+    }
     db.pragma(`user_version = ${CURRENT_SCHEMA_VERSION}`);
   });
   apply();

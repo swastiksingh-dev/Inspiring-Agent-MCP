@@ -89,6 +89,50 @@ export interface Item {
   updatedAt: string;
   originalName?: string | null;
   folderPath?: string | null;
+  comments: AiComment[];
+}
+
+/** A timestamp-anchored note on an item. AI-written comments are labelled in the UI. */
+export interface AiComment {
+  id: string;
+  author: string;
+  authorType: 'user' | 'ai';
+  text: string;
+  timestampSec?: number | null;
+  createdAt: string;
+}
+
+export interface AiChatMessage {
+  role: 'user' | 'assistant' | 'tool';
+  content: string;
+  toolCalls?: AiToolCall[];
+  toolName?: string;
+  toolCallId?: string;
+}
+
+export interface AiToolCall {
+  id: string;
+  name: string;
+  input: Record<string, unknown>;
+}
+
+export interface AiSettings {
+  protocol: 'openai' | 'anthropic';
+  baseUrl: string;
+  model: string;
+  supportsImages: boolean;
+  timeoutMs: number;
+  allowPrivate: boolean;
+  configured: boolean;
+  keyMasked: string | null;
+}
+
+export interface AiProposal {
+  kind: 'taste' | 'item' | 'tags' | 'comment' | 'note';
+  title: string;
+  before?: string;
+  after?: string;
+  payload: Record<string, unknown>;
 }
 
 export interface ItemFrame {
@@ -168,6 +212,12 @@ export interface Settings {
   analysisConcurrency: number;
   hideAgentBadge: boolean;
   linksEnabled: boolean;
+  aiProtocol: 'openai' | 'anthropic';
+  aiBaseUrl: string;
+  aiModel: string;
+  aiSupportsImages: boolean;
+  aiTimeoutMs: number;
+  aiAllowPrivate: boolean;
 }
 
 export interface CoreContext {

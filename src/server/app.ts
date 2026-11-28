@@ -7,6 +7,7 @@ import type { AnalysisQueue } from '../analysis/queue.js';
 import { createMcpServer } from '../mcp/server.js';
 import type { Config, CoreContext } from '../types.js';
 import { installGuards } from './guards.js';
+import { registerAiRoutes } from './routes-ai.js';
 import { registerRoutes } from './routes.js';
 import { EventHub } from './sse.js';
 import { registerStatic } from './static.js';
@@ -26,6 +27,7 @@ export function createApp(deps: AppDeps): FastifyInstance {
   void app.register(multipart, { limits: { fileSize: deps.config.uploadLimitBytes, files: 50 } });
   registerStatic(app, deps.ctx);
   registerRoutes(app, deps);
+  registerAiRoutes(app, deps);
 
   // Stateless Streamable HTTP MCP: a fresh server per request (MCP_SPECIFICATION.md §2).
   app.post('/mcp', async (request, reply) => {

@@ -24,6 +24,7 @@ import {
 } from '../core/folders.js';
 import { approveInboxItem, rejectInboxItem } from '../core/inbox.js';
 import {
+  addComment,
   getItemDetail,
   listItemSummaries,
   searchItemSummaries,
@@ -309,6 +310,13 @@ export function registerRoutes(app: FastifyInstance, deps: AppDeps): void {
       })
       .parse(request.body);
     return updateItem(ctx, id, body, { userEdit: true });
+  });
+  app.post('/api/items/:id/comments', async (request, reply) => {
+    const { id } = idParam.parse(request.params);
+    const body = z
+      .object({ text: z.string().min(1).max(4000), timestampSec: z.number().min(0).optional() })
+      .parse(request.body);
+    return reply.code(201).send(await addComment(ctx, id, body.text, 'user', body.timestampSec ?? null));
   });
   app.delete('/api/items/:id', async (request, reply) => {
     await trashItem(ctx, idParam.parse(request.params).id);

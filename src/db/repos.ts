@@ -1,5 +1,6 @@
 import type { Database } from 'better-sqlite3';
 import type {
+  AiComment,
   AnalysisJob,
   AnalysisStatus,
   Folder,
@@ -53,6 +54,7 @@ interface ItemRow {
   dominant_colors: string;
   analysis_status: AnalysisStatus;
   analysis_error: string | null;
+  comments: string;
   trashed: number;
   created_at: string;
   updated_at: string;
@@ -110,6 +112,7 @@ function toItem(row: ItemRow): Item {
     dominantColors: parseJsonArray<string>(row.dominant_colors),
     analysisStatus: row.analysis_status,
     analysisError: row.analysis_error,
+    comments: parseJsonArray<AiComment>(row.comments ?? '[]'),
     trashed: row.trashed === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -295,11 +298,11 @@ export function insertItem(db: Database, item: Item): void {
     `INSERT INTO items (
       id, folder_id, type, title, description, why_i_like, tags, rating, source_url, file_path,
       status, created_by, agent_name, agent_written, size_bytes, width, height, duration_sec,
-      dominant_colors, analysis_status, analysis_error, trashed, created_at, updated_at
+      dominant_colors, analysis_status, analysis_error, comments, trashed, created_at, updated_at
     ) VALUES (
       @id, @folderId, @type, @title, @description, @whyILike, @tags, @rating, @sourceUrl, @filePath,
       @status, @createdBy, @agentName, @agentWritten, @sizeBytes, @width, @height, @durationSec,
-      @dominantColors, @analysisStatus, @analysisError, @trashed, @createdAt, @updatedAt
+      @dominantColors, @analysisStatus, @analysisError, @comments, @trashed, @createdAt, @updatedAt
     )`,
   ).run({
     id: item.id,
@@ -323,6 +326,7 @@ export function insertItem(db: Database, item: Item): void {
     dominantColors: JSON.stringify(item.dominantColors),
     analysisStatus: item.analysisStatus,
     analysisError: item.analysisError,
+    comments: JSON.stringify(item.comments ?? []),
     trashed: item.trashed ? 1 : 0,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
@@ -350,11 +354,12 @@ const ITEM_UPDATABLE: Record<string, string> = {
   dominantColors: 'dominant_colors',
   analysisStatus: 'analysis_status',
   analysisError: 'analysis_error',
+  comments: 'comments',
   trashed: 'trashed',
 };
 
 function itemParam(key: string, value: unknown): unknown {
-  if (key === 'tags' || key === 'dominantColors') return JSON.stringify(value);
+  if (key === 'tags' || key === 'dominantColors' || key === 'comments') return JSON.stringify(value);
   if (typeof value === 'boolean') return value ? 1 : 0;
   return value;
 }
@@ -894,6 +899,12 @@ export function getSettings(db: Database, homeDir: string): Settings {
     analysisConcurrency: read('analysis_concurrency', 1),
     hideAgentBadge: read('hide_agent_badge', false),
     linksEnabled: read('links_enabled', true),
+    aiProtocol: read('ai_protocol', 'openai'),
+    aiBaseUrl: read('ai_base_url', ''),
+    aiModel: read('ai_model', ''),
+    aiSupportsImages: read('ai_supports_images', false),
+    aiTimeoutMs: read('ai_timeout_ms', 60_000),
+    aiAllowPrivate: read('ai_allow_private', false),
   };
 }
 

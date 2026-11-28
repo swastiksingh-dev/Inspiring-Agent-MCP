@@ -14,6 +14,7 @@ import {
 } from '../db/repos.js';
 import {
   AppError,
+  type AiComment,
   type AnalysisJson,
   type CoreContext,
   type Item,
@@ -69,6 +70,7 @@ export async function writeSidecar(
     createdBy: item.createdBy,
     agentName: item.agentName,
     agentWritten: item.agentWritten,
+    comments: item.comments ?? [],
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
     originalName: originalName ?? item.originalName ?? null,
@@ -106,6 +108,7 @@ export function makeItem(input: CreateItemInput): Item {
     dominantColors: [],
     analysisStatus: input.analysisStatus ?? 'pending',
     analysisError: null,
+    comments: [],
     trashed: false,
     createdAt: now,
     updatedAt: now,
@@ -295,6 +298,7 @@ export async function getItemDetail(
     createdBy: item.createdBy,
     agentName: item.agentName,
     agentWritten: item.agentWritten,
+    comments: item.comments,
     frames,
     contactSheetPath: item.filePath
       ? toAbsolute(ctx, `${analysisDir(item.filePath)}/contact-sheet.jpg`)
@@ -320,4 +324,31 @@ export async function copyIntoLibrary(
   await fs.mkdir(path.dirname(target), { recursive: true });
   await fs.copyFile(source, target);
   return { relativePath: path.relative(ctx.config.homeDir, target), absolutePath: target };
+}
+
+/** Add a comment (optionally pinned to a video moment) and persist the sidecar. */
+export async function addComment(
+  ctx: CoreContext,
+  itemId: string,
+  text: string,
+  authorType: AiComment['authorType'] = 'ai',
+  timestampSec?: number | null,
+  author = authorType === 'ai' ? 'in-app-ai' : 'user',
+): Promise<AiComment> {
+  const item = getItemById(ctx.db, itemId);
+  if (!item) throw itemNotFound(itemId);
+  const comment: AiComment = {
+    id: randomUUID(),
+    author,
+    authorType,
+    text: text.trim().slice(0, 4000),
+    timestampSec: timestampSec ?? null,
+    createdAt: new Date().toISOString(),
+  };
+  if (!comment.text) throw new AppError('VALIDATION_ERROR', 400, 'A comment cannot be empty.');
+  updateItemRow(ctx.db, itemId, { comments: [...item.comments, comment] });
+  const updated = getItemById(ctx.db, itemId) as Item;
+  await writeSidecar(ctx, updated);
+  ctx.events.emit('item.updated', { id: itemId, comment: comment.id });
+  return comment;
 }
