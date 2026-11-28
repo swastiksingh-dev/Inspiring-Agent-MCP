@@ -1,4 +1,4 @@
-import { ArrowDownUp, Check, Inbox, LayoutGrid, List, Menu, Search, SlidersHorizontal, Upload } from 'lucide-react';
+import { ArrowDownUp, Check, Inbox, LayoutGrid, List, Menu, Search, SlidersHorizontal, Sparkles, Upload } from 'lucide-react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -38,6 +38,7 @@ export function Topbar({ folderId }: { folderId?: string }) {
   const setDrawerOpen = useUiStore((state) => state.setDrawerOpen);
   const setPaletteOpen = useUiStore((state) => state.setPaletteOpen);
   const setUploadOpen = useUiStore((state) => state.setUploadOpen);
+  const setAiPanelOpen = useUiStore((state) => state.setAiPanelOpen);
   const [showFilters, setShowFilters] = useState(false);
   const filterRef = useRef<HTMLDivElement>(null);
 
@@ -171,6 +172,18 @@ export function Topbar({ folderId }: { folderId?: string }) {
         <Upload size={15} />
         <span className="hidden sm:inline">Upload</span>
       </Button>
+
+      <Tooltip label="Ask your AI assistant">
+        <button
+          type="button"
+          aria-label="Open AI assistant"
+          onClick={() => setAiPanelOpen(true)}
+          className="relative rounded-[var(--radius-control)] p-2 text-accent hover:bg-accent/10"
+        >
+          <Sparkles size={18} strokeWidth={1.8} />
+          <span className="absolute inset-0 -z-10 rounded-[var(--radius-control)] bg-accent/5 blur-md iam-pulse-dot" aria-hidden="true" />
+        </button>
+      </Tooltip>
 
       <button
         type="button"

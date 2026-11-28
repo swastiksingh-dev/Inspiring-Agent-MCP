@@ -16,6 +16,7 @@ import {
   useUpdateDownloader,
 } from '../api/hooks.js';
 import { checkForUpdates, type UpdateInfo } from '../api/updates.js';
+import { AiSettingsSection } from '../components/ai/AiSettingsSection.js';
 import { StoragePicker } from '../components/StoragePicker.js';
 import { Button } from '../components/ui/Button.js';
 import { FolderPicker } from '../components/ui/FolderPicker.js';
@@ -186,6 +187,8 @@ export function SettingsScreen() {
           <p className="font-mono text-[11px] text-muted">Analysis concurrency: {s?.analysisConcurrency ?? 1} worker(s)</p>
         </div>
       </section>
+
+      <AiSettingsSection />
 
       <section className="mb-5 rounded-card border border-border bg-surface p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">

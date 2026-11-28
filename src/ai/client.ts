@@ -15,7 +15,7 @@ export interface ChatInput {
 
 export type ChatEvent =
   | ProviderEvent
-  | { type: 'tool_done'; name: string }
+  | { type: 'tool_done'; name: string; id: string; input: Record<string, unknown> }
   | { type: 'question'; question: Record<string, unknown> }
   | { type: 'edit'; proposal: unknown }
   | { type: 'done'; stopReason: 'complete' | 'awaiting_answer' | 'limit' };
@@ -148,7 +148,7 @@ export async function runChat(ctx: CoreContext, input: ChatInput, emit: Emitter)
 
     let interactive = false;
     for (const call of calls) {
-      emit({ type: 'tool_done', name: call.name });
+      emit({ type: 'tool_done', name: call.name, id: call.id, input: call.input });
       const result = await executeTool(ctx, { id: call.id, name: call.name, input: call.input }, settings.supportsImages);
       if (result.interactive?.type === 'question') {
         emit({ type: 'question', question: result.interactive.question ?? {} });

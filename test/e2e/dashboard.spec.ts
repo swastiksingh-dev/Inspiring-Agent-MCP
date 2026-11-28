@@ -96,6 +96,17 @@ test('keyboard shortcuts: / focuses search and K opens palette', async ({ page }
   await expect(page.getByRole('dialog', { name: 'Command palette' })).toHaveCount(0);
 });
 
+test('AI assistant panel opens from the top bar and closes with Escape', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open AI assistant' }).click();
+  const panel = page.getByRole('dialog', { name: 'AI assistant' });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'AI settings', exact: true })).toBeVisible();
+  await expect(panel.getByText('not configured')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+});
+
 test('no console errors across the shell', async ({ page }) => {
   const errors: string[] = [];
   page.on('console', (message) => {

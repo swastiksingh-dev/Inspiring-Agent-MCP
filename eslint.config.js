@@ -10,6 +10,8 @@ export default tseslint.config(
       'web/dist/**',
       '.agents/**',
       'test/fixtures/**',
+      // Independent QA scratch scripts are kept locally, not part of the app.
+      'qa-independent/**',
       'eslint.config.js',
     ],
   },

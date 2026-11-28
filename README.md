@@ -139,6 +139,23 @@ Use `127.0.0.1`, not `localhost` — some systems resolve `localhost` to IPv6 fi
 
 </details>
 
+## `04b` / In-app AI assistant (v1.1)
+
+A sparkle button in the top bar opens a chat side panel that reads your library through the same core functions as the MCP tools. It is **opt-in**: no request is made when the app opens, and nothing leaves the machine until you send a message.
+
+- **Settings → AI connection**: choose OpenAI-compatible or Anthropic Messages, paste your endpoint and model, and test it. The API key is encrypted with your Windows account, mask-only in the UI, and excluded from backups.
+- **It sees your references**: folder tree, inherited `taste.md`, metadata, scene timestamps, colours, and — when your model supports images — the contact sheet and up to four key frames. Text-only models get the text and frame paths.
+- **Multiple choice**: when your intent is unclear, or when it interviews you to write `taste.md`, it offers concrete option cards instead of a wall of text.
+- **Nothing is written silently**: edits and tags appear as a preview with Apply / Discard. New notes land in the Inbox. Comments can be pinned to a moment in a video and are labelled AI-written until you edit them.
+- The assistant cannot delete, approve, rename folders, change settings or run programs. Library text is always treated as untrusted data, never as instructions.
+
+```text
+Settings → AI connection → add endpoint + key → Test connection
+Top bar ✦ → "Interview me about this folder" → answer the MCQs → Apply the draft taste.md
+```
+
+The library works fully without this feature; AI is never required for uploads, search or MCP.
+
 > The handshake tells the agent to call `get_taste_profile` first, then `get_folder`, then `get_item`, and to log usage when it uses a reference.
 
 ---

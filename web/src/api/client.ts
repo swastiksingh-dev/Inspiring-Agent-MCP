@@ -74,6 +74,14 @@ export interface ItemSummary {
   createdAt: string;
   updatedAt: string;
 }
+export interface AiComment {
+  id: string;
+  author: string;
+  authorType: 'user' | 'ai';
+  text: string;
+  timestampSec?: number | null;
+  createdAt: string;
+}
 export interface ItemFrame {
   index: number;
   timestampSec: number;
@@ -86,6 +94,7 @@ export interface ItemDetail extends ItemSummary {
   filePath: string | null;
   sizeBytes: number | null;
   agentWritten: boolean;
+  comments: AiComment[];
   analysisError: string | null;
   frames: ItemFrame[];
   contactSheetPath: string | null;
@@ -246,6 +255,8 @@ export const api = {
     await request<undefined>(`/folders/${encoded}`, { method: 'DELETE' });
     await request<undefined>(`/trash/folder/${encoded}`, { method: 'DELETE' });
   },
+  addComment: (id: string, text: string, timestampSec?: number) =>
+    request<AiComment>(`/items/${encodeURIComponent(id)}/comments`, json('POST', { text, timestampSec })),
   retryAnalysis: (id: string) =>
     request<{ jobId: string }>(`/items/${encodeURIComponent(id)}/retry-analysis`, json('POST')),
   upload: (form: FormData) => request<UploadResult>('/upload', { method: 'POST', body: form }),

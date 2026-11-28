@@ -25,6 +25,7 @@ interface UiState {
   drawerOpen: boolean;
   paletteOpen: boolean;
   shortcutsOpen: boolean;
+  aiPanelOpen: boolean;
   searchTerm: string;
   filterType: string | null;
   minRating: number | null;
@@ -42,6 +43,7 @@ interface UiState {
   setDrawerOpen: (open: boolean) => void;
   setPaletteOpen: (open: boolean) => void;
   setShortcutsOpen: (open: boolean) => void;
+  setAiPanelOpen: (open: boolean) => void;
   setSearchTerm: (term: string) => void;
   setFilterType: (type: string | null) => void;
   setMinRating: (rating: number | null) => void;
@@ -83,6 +85,7 @@ export const useUiStore = create<UiState>()(
   drawerOpen: false,
   paletteOpen: false,
   shortcutsOpen: false,
+  aiPanelOpen: false,
   searchTerm: '',
   filterType: null,
   minRating: null,
@@ -100,6 +103,7 @@ export const useUiStore = create<UiState>()(
   setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
+  setAiPanelOpen: (aiPanelOpen) => set({ aiPanelOpen }),
   setSearchTerm: (searchTerm) => set({ searchTerm }),
   setFilterType: (filterType) => set({ filterType }),
   setMinRating: (minRating) => set({ minRating }),

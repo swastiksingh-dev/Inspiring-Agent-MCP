@@ -4,6 +4,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-
 import { useFolders, useSettings } from './api/hooks.js';
 import { checkForUpdates } from './api/updates.js';
 import { BottomNav } from './components/BottomNav.js';
+import { AiChatPanel } from './components/AiChatPanel.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { Dialog } from './components/ui/Dialog.js';
 import { ErrorBoundary } from './components/ui/ErrorBoundary.js';
@@ -38,6 +39,7 @@ export function App() {
   const setPaletteOpen = useUiStore((state) => state.setPaletteOpen);
   const setShortcutsOpen = useUiStore((state) => state.setShortcutsOpen);
   const setDrawerOpen = useUiStore((state) => state.setDrawerOpen);
+  const setAiPanelOpen = useUiStore((state) => state.setAiPanelOpen);
   const shortcutsOpen = useUiStore((state) => state.shortcutsOpen);
   const pushToast = useUiStore((state) => state.pushToast);
   const updateChecked = useRef(false);
@@ -76,11 +78,12 @@ export function App() {
         setPaletteOpen(false);
         setShortcutsOpen(false);
         setDrawerOpen(false);
+        setAiPanelOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setPaletteOpen, setShortcutsOpen, setDrawerOpen, location.pathname]);
+  }, [setPaletteOpen, setShortcutsOpen, setDrawerOpen, setAiPanelOpen, location.pathname]);
 
   useEffect(() => {
     document.querySelector<HTMLElement>('main h1')?.focus();
@@ -181,6 +184,7 @@ export function App() {
         </dl>
       </Dialog>
       <CommandPalette />
+      <AiChatPanel />
       <ToastStack />
       <LinkProgressStack />
       <UploadDropzone />
