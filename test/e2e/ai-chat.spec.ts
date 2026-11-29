@@ -58,11 +58,11 @@ test('AI chat works end to end against an OpenAI-compatible endpoint', async ({ 
   await expect(panel).toBeVisible();
   await panel.getByRole('textbox', { name: 'Message your AI assistant' }).fill('Hello agent');
   await panel.getByRole('button', { name: 'Send message' }).click();
-  await expect(panel.getByText('Mock answer')).toBeVisible({ timeout: 15_000 });
+  await expect(panel.getByText('Mock answer').first()).toBeVisible({ timeout: 15_000 });
 
   // @mention picker appears while typing.
   await panel.getByRole('textbox', { name: 'Message your AI assistant' }).fill('Look at @');
-  await expect(panel.getByText('Reference a video · @mention')).toBeVisible();
+  await expect(panel.getByText('Reference a video · @mention').first()).toBeVisible();
 
   // Full-screen toggle uses the whole viewport.
   const normal = await panel.boundingBox();

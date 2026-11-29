@@ -71,7 +71,7 @@ test('moodboard prompt copy and item notes', async ({ page }) => {
     .filter({ hasText: /\S/ });
   await expect(choices.first()).toBeVisible({ timeout: 10_000 });
   await choices.first().click();
-  await expect(page.getByText(/Add a note|No note/)).toBeVisible();
+  await expect(page.getByText(/Add a note|No note/).first()).toBeVisible();
 
   await page.getByRole('button', { name: 'Copy agent prompt' }).click();
   await expect(page.getByText('Prompt copied', { exact: true })).toBeVisible();

@@ -41,7 +41,8 @@ test('feeling picker saves an edit-feeling skill', async ({ page }) => {
   await page.goto('/skills');
   await expect(page.getByRole('heading', { name: /How should the edit feel/ })).toBeVisible();
   await page.getByRole('button', { name: /Warm and human/ }).click();
-  await expect(page.getByText(/Feeling saved/)).toBeVisible();
+  // Both the status label and the live-region toast contain this text.
+  await expect(page.getByText(/Feeling saved/).first()).toBeVisible();
   await page.reload();
-  await expect(page.getByText(/Saved as the skill/)).toBeVisible();
+  await expect(page.getByText(/Saved as the skill/).first()).toBeVisible();
 });

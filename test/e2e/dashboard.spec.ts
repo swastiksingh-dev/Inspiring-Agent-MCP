@@ -70,7 +70,7 @@ test('edit taste.md with autosave and verify persistence', async ({ page }) => {
   await expect(editor).toBeVisible();
   const text = `# E2E Taste ${suffix}\n\n## What I like here\n- Bold type\n`;
   await editor.fill(text);
-  await expect(page.getByText(/Last saved/)).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText(/Last saved/).first()).toBeVisible({ timeout: 10_000 });
   await page.waitForTimeout(1200);
   await page.reload();
   await expect(page.getByTestId('taste-editor')).toHaveValue(text);
