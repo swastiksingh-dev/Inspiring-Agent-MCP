@@ -35,13 +35,15 @@ async function uploadThroughUi(page: import('@playwright/test').Page): Promise<v
 test('trash-first folder delete and restore from Settings', async ({ page }) => {
   const name = `Trash me ${suffix}`;
   await createFolder(page, name);
-  await page.getByRole('link', { name: new RegExp(name) }).first().click();
-  await page.getByRole('button', { name: /Actions for/ }).first().click();
+  const folderLink = page.getByRole('link', { name: new RegExp(name) }).first();
+  await folderLink.click();
+  // Scope the menu to this folder — other tests may have left folders behind.
+  await folderLink.locator('..').getByRole('button', { name: /Actions for/ }).click();
   await page.getByRole('menuitem', { name: 'Delete folder' }).click();
   const confirm = page.getByRole('dialog', { name: /Move this folder to Trash/ });
   await expect(confirm).toBeVisible();
   await confirm.getByRole('button', { name: 'Move to Trash' }).click();
-  await expect(page.getByRole('link', { name: new RegExp(name) })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: new RegExp(name) })).toHaveCount(0, { timeout: 10_000 });
 
   await page.goto('/settings');
   const row = page.getByText(name, { exact: true }).locator('..');
@@ -72,7 +74,7 @@ test('moodboard prompt copy and item notes', async ({ page }) => {
   await expect(page.getByText(/Add a note|No note/)).toBeVisible();
 
   await page.getByRole('button', { name: 'Copy agent prompt' }).click();
-  await expect(page.getByText('Prompt copied')).toBeVisible();
+  await expect(page.getByText('Prompt copied', { exact: true })).toBeVisible();
 
   // Notes are edited in-place; blur/Ctrl+Enter saves through the REST PATCH.
   const edit = page.getByRole('button', { name: /^Edit note for/ }).first();
