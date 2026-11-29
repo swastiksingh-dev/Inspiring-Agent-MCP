@@ -7,7 +7,8 @@ import { createInboxItem } from './helpers.js';
 const suffix = Date.now().toString(36);
 const fixture = path.resolve('test/fixtures/sample.jpg');
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-write']);
   await page.addInitScript(() => localStorage.setItem('iam-onboarded', '1'));
 });
 
@@ -56,11 +57,16 @@ test('moodboard prompt copy and item notes', async ({ page }) => {
   await page.getByRole('button', { name: 'New moodboard' }).click();
   await page.getByRole('textbox', { name: 'Moodboard name' }).fill(`Board ${suffix}`);
   await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
-  // Boards render as actionable cards, not headings.
-  await expect(page.getByText(`Board ${suffix}`, { exact: true })).toBeVisible();
+  // Boards render as actionable cards, not headings; open the new board first.
+  await page.getByRole('button', { name: new RegExp(`Board ${suffix}`) }).click();
+  await expect(page.getByRole('button', { name: 'Add references' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Add references' }).click();
-  const choices = page.getByRole('dialog', { name: 'Add references' }).locator('button');
+  // The dialog's close button has no text; scope to the actual item rows.
+  const choices = page
+    .getByRole('dialog', { name: 'Add references' })
+    .locator('button')
+    .filter({ hasText: /\S/ });
   await expect(choices.first()).toBeVisible({ timeout: 10_000 });
   await choices.first().click();
   await expect(page.getByText(/Add a note|No note/)).toBeVisible();

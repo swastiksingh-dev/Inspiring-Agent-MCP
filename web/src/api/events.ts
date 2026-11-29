@@ -54,11 +54,13 @@ function invalidate(qc: QueryClient, type: string, payload: Record<string, unkno
     case 'item.deleted':
       void qc.invalidateQueries({ queryKey: keys.items() });
       void qc.invalidateQueries({ queryKey: keys.folders });
+      void qc.invalidateQueries({ queryKey: keys.trash });
       if (id) void qc.invalidateQueries({ queryKey: keys.item(id) });
       break;
     case 'folder.changed':
       void qc.invalidateQueries({ queryKey: keys.folders });
       void qc.invalidateQueries({ queryKey: keys.items() });
+      void qc.invalidateQueries({ queryKey: keys.trash });
       break;
     case 'taste.updated':
       if (id) void qc.invalidateQueries({ queryKey: keys.taste(id) });

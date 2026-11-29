@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { AudioAnalysis, CoreContext } from '../types.js';
 import { readJsonFile, safeJoin } from '../core/paths.js';
 import { analysisDir } from '../core/items.js';
@@ -213,14 +214,23 @@ export async function compareSound(
   };
 }
 
-/** Resolve and validate a draft path supplied by an agent. */
+/** Resolve and validate a draft path supplied by an agent.
+ * Agents receive absolute paths from `get_item`, but library-internal relative
+ * paths are valid too. Handle both on Windows and POSIX before containment is
+ * checked; stripping a leading "/" used to turn "/tmp/x" into "tmp/x" on Linux.
+ */
 export function resolveDraftPath(ctx: CoreContext, raw: string): string {
-  const relative = raw.replace(/\\/g, '/').replace(/^\/+/, '');
-  const absolute = safeJoin(ctx.config.homeDir, relative);
-  if (!absolute.startsWith(ctx.config.homeDir)) {
+  const root = path.resolve(ctx.config.homeDir);
+  const windowsAbsolute = /^[A-Za-z]:[\\/]/.test(raw);
+  const native = raw.replace(/[/\\]/g, path.sep);
+  const relative = path.isAbsolute(native) || windowsAbsolute
+    ? path.relative(root, path.resolve(native))
+    : raw.replace(/\\/g, '/').replace(/^\/+/, '');
+  const absolute = safeJoin(root, relative);
+  if (absolute !== root && !absolute.startsWith(root + path.sep)) {
     throw new Error('Path must be inside the Inspiring Agent library.');
   }
-  return relative;
+  return relative.replace(/\\/g, '/');
 }
 
 /* ------------------------------------------------------------------ *

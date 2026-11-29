@@ -84,6 +84,7 @@ export function useDeleteFolder() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.folders });
       void qc.invalidateQueries({ queryKey: keys.items() });
+      void qc.invalidateQueries({ queryKey: keys.trash });
     },
   });
 }
@@ -144,6 +145,7 @@ export function useDeleteItem() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.items() });
       void qc.invalidateQueries({ queryKey: keys.folders });
+      void qc.invalidateQueries({ queryKey: keys.trash });
     },
   });
 }
