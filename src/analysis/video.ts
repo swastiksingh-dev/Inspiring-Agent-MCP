@@ -183,10 +183,21 @@ export async function analyzeVideo(
 
   const picked: PickedFrame[] = [];
   const signatures: number[][] = [];
+  // Only compare nearby frames. A logo repeated at the start and the end is
+  // useful evidence of the film's bookends, not a wasted slot.
+  const dedupeWindow = durationSec > 0 ? Math.max(6, (durationSec / MAX_FRAMES) * 1.5) : 6;
   const tryPick = (frame: PickedFrame): boolean => {
     // Near-blank title cards make a broken-looking poster and waste a slot.
     if (frame.deviation < 18 || frame.mean >= 250) return false;
-    if (signatures.some((signature) => signaturesNear(signature, frame.signature))) return false;
+    if (
+      signatures.some(
+        (signature, index) =>
+          Math.abs((picked[index]?.time ?? -Infinity) - frame.time) <= dedupeWindow &&
+          signaturesNear(signature, frame.signature),
+      )
+    ) {
+      return false;
+    }
     picked.push(frame);
     signatures.push(frame.signature);
     return true;
@@ -239,7 +250,15 @@ export async function analyzeVideo(
       (a, b) => REASON_RANK[a.reason] - REASON_RANK[b.reason] || b.score - a.score,
     )) {
       if (picked.length >= MAX_FRAMES) break;
-      if (signatures.some((signature) => signaturesNear(signature, frame.signature))) continue;
+      if (
+        signatures.some(
+          (signature, index) =>
+            Math.abs((picked[index]?.time ?? -Infinity) - frame.time) <= dedupeWindow &&
+            signaturesNear(signature, frame.signature),
+        )
+      ) {
+        continue;
+      }
       picked.push(frame);
       signatures.push(frame.signature);
     }
