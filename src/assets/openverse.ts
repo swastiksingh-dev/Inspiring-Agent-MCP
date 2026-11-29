@@ -1,7 +1,10 @@
 import { AppError } from '../types.js';
+import { listFonts, type FontAsset } from './fonts.js';
+import { listTexts, type TextAsset } from './text.js';
 
-/** Openverse is public, free and needs no account or API key. Only called on demand. */
-export type AssetKind = 'image' | 'audio';
+/** Images/audio come from Openverse; fonts and copy are bundled locally. */
+export type AssetKind = 'image' | 'audio' | 'font' | 'text';
+export type AssetItem = AssetResult | FontAsset | TextAsset;
 
 export interface AssetResult {
   id: string;
@@ -18,7 +21,7 @@ export interface AssetResult {
   height?: number | null;
 }
 
-const ENDPOINT: Record<AssetKind, string> = {
+const ENDPOINT: Record<'image' | 'audio', string> = {
   image: 'https://api.openverse.org/v1/images/',
   audio: 'https://api.openverse.org/v1/audio/',
 };
@@ -87,10 +90,30 @@ export interface AssetSearchOptions {
 export async function searchAssets(
   kind: AssetKind,
   options: AssetSearchOptions,
-): Promise<{ kind: AssetKind; query: string; total: number; results: AssetResult[]; note: string }> {
+): Promise<{ kind: AssetKind; query: string; total: number; results: AssetItem[]; note: string }> {
   const query = options.query.trim();
   if (!query) {
     throw new AppError('VALIDATION_ERROR', 400, 'Enter a search term for the asset you need.');
+  }
+  if (kind === 'font') {
+    const results = await listFonts(query);
+    return {
+      kind,
+      query,
+      total: results.length,
+      results,
+      note: 'Bundled locally with their free licences. Copy the font files into the project before rendering.',
+    };
+  }
+  if (kind === 'text') {
+    const results = listTexts(query);
+    return {
+      kind,
+      query,
+      total: results.length,
+      results,
+      note: 'Tested copy patterns. Keep the user’s real wording when they give you any.',
+    };
   }
   const limit = Math.max(1, Math.min(20, options.limit ?? 8));
   // Only these licenses are accepted, so a caller cannot smuggle in a filter string.

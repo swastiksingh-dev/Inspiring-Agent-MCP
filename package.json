@@ -13,6 +13,7 @@
   "files": [
     "dist/",
     "skills/",
+    "assets/",
     "web/dist/",
     "web/public/assets/github-banner.png",
     "LICENSE"
@@ -38,8 +39,11 @@
   "dependencies": {
     "@distube/ytdl-core": "^5.2.1",
     "@fastify/multipart": "^10.1.9",
+    "@fontsource/archivo": "^5.3.0",
     "@fontsource/geist-mono": "^5.3.0",
     "@fontsource/inter": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "@fontsource/newsreader": "^5.3.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@radix-ui/react-dialog": "^1.1.15",
     "@radix-ui/react-dropdown-menu": "^2.1.16",

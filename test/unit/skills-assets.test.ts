@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deleteUserSkill, getSkill, listSkills, saveUserSkill, skillText } from '../../src/skills/index.js';
 import { EDIT_PLAN } from '../../src/skills/plan.js';
 import { mapAsset, searchAssets } from '../../src/assets/openverse.js';
+import { getFont, listFonts } from '../../src/assets/fonts.js';
+import { listTexts } from '../../src/assets/text.js';
+import { feelInfo } from '../../src/analysis/sound-report.js';
+import type { AudioAnalysis } from '../../src/types.js';
 import { tempCtx } from './support.js';
 
 let harness: Awaited<ReturnType<typeof tempCtx>>;
@@ -44,6 +48,56 @@ describe('editing skills', () => {
   it('keeps the edit plan in plain language with hard rules', () => {
     expect(EDIT_PLAN.steps[0]).toMatch(/one sentence/);
     expect(EDIT_PLAN.hardRules.join(' ')).toMatch(/No AI-generated video clips/);
+  });
+});
+
+describe('local fonts and copy', () => {
+  it('offers curated licensed fonts with mood tags and real files', async () => {
+    const fonts = await listFonts();
+    expect(fonts.map((font) => font.family)).toEqual(
+      expect.arrayContaining(['Newsreader', 'Geist Mono', 'Archivo', 'Inter', 'JetBrains Mono']),
+    );
+    const serif = await getFont('Newsreader');
+    expect(serif.mood).toMatch(/editorial/);
+    expect(serif.files[0]).toMatch(/\.woff2$/);
+    expect(serif.css).toContain('@font-face');
+    expect(serif.licensePath).toContain('LICENSE');
+    const found = await searchAssets('font', { query: 'warm serif' });
+    expect(found.results.some((item) => 'family' in item && item.family === 'Newsreader')).toBe(true);
+    expect(listTexts('closing').some((item) => item.text.includes('moment'))).toBe(true);
+  });
+});
+
+describe('how the sound feels', () => {
+  it('writes an editor-style narration and a sound-to-picture map', () => {
+    const audio: AudioAnalysis = {
+      hasAudio: true,
+      codec: 'aac',
+      channels: 2,
+      sampleRate: 44100,
+      durationSec: 60,
+      meanDb: -18,
+      maxDb: -2,
+      silenceRatio: 0.1,
+      silences: [{ start: 2, end: 6 }, { start: 47, end: 49 }],
+      timeline: [
+        { time: 1, rmsDb: -50 },
+        { time: 10, rmsDb: -20 },
+        { time: 30, rmsDb: -15 },
+        { time: 58, rmsDb: -50 },
+      ],
+      peaks: [8, 12, 20, 30],
+      estimatedBpm: 96,
+      character: 'music-like pulse',
+      summary: 'test',
+      warnings: [],
+      analyzedAt: '2026-01-01',
+    };
+    const feel = feelInfo(audio);
+    expect(feel.narration).toMatch(/held breath/);
+    expect(feel.narration).toMatch(/96 BPM/);
+    expect(feel.rules.map((rule) => rule.sound)).toContain('quiet finish');
+    expect(feel.energyShape).toHaveLength(8);
   });
 });
 
@@ -91,7 +145,8 @@ describe('free licensed assets', () => {
     );
     const images = await searchAssets('image', { query: 'paper', license: 'cc0', limit: 4 });
     expect(images.results).toHaveLength(1);
-    expect(images.results[0]?.url).toContain('paper.jpg');
+    const first = images.results[0];
+    expect(first && 'url' in first ? first.url : '').toContain('paper.jpg');
     expect(calls[0]).toContain('api.openverse.org/v1/images/');
     expect(calls[0]).toContain('license=cc0');
     const audio = await searchAssets('audio', { query: 'pulse', limit: 2 });

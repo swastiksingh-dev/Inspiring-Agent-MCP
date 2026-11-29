@@ -25,9 +25,23 @@ test('Skill tab shows guides and can save a user skill', async ({ page }) => {
   await expect(page.getByRole('textbox', { name: `Skill ${name}` })).toHaveValue(/Keep the ending quiet/);
 });
 
-test('free asset finder offers audio and image search', async ({ page }) => {
+test('free asset finder offers images, audio, fonts and copy', async ({ page }) => {
   await page.goto('/skills');
   await expect(page.getByRole('heading', { name: /Free assets for your edit/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'audio', exact: true })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Search free assets' })).toBeVisible();
+  for (const kind of ['audio', 'image', 'font', 'text']) {
+    await expect(page.getByRole('button', { name: kind, exact: true })).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'font', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Search free assets' }).fill('warm serif');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page.getByText('Newsreader', { exact: true }).first()).toBeVisible();
+});
+
+test('feeling picker saves an edit-feeling skill', async ({ page }) => {
+  await page.goto('/skills');
+  await expect(page.getByRole('heading', { name: /How should the edit feel/ })).toBeVisible();
+  await page.getByRole('button', { name: /Warm and human/ }).click();
+  await expect(page.getByText(/Feeling saved/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/Saved as the skill/)).toBeVisible();
 });

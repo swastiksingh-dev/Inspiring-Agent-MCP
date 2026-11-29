@@ -17,7 +17,9 @@ get_item_audio({ itemId: "<id from search_items>", detail: "brief" })
 
 Brief is enough for most decisions. Use `detail: "full"` only when you need the beat grid, silence positions or the loudness timeline.
 
-The report gives you: the kind of audio, its loudness, the silent gaps, an **estimated** beat (always call it an estimate), and the moments where the sound changes. It also returns a `reusePlan` in plain words — follow it.
+The report gives you: the kind of audio, its loudness, the silent gaps, an **estimated** beat (always call it an estimate), and the moments where the sound changes. It returns a `reusePlan` in plain words and a `feel` object with a **feel narration** — sentences like an editor would say them ("like a held breath", "the pulse wakes up", "it falls away"). Use those words when you talk to the user.
+
+Numbers cannot tell you what a person feels. Before building, ask the user which feeling they want (calm and prestigious / punchy and urgent / warm and human / mysterious) and let that answer decide shot length, motion and sound.
 
 ## 2. Copy the shape, not the exact file
 

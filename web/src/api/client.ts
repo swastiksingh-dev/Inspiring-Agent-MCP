@@ -205,11 +205,30 @@ export interface AssetResult {
   width?: number | null;
   height?: number | null;
 }
+export interface FontAsset {
+  family: string;
+  kind: 'serif' | 'sans' | 'mono';
+  mood: string;
+  description: string;
+  sample: string;
+  weights: number[];
+  files: string[];
+  css: string;
+  licensePath: string;
+  pairsWith: string[];
+}
+export interface TextAsset {
+  id: string;
+  title: string;
+  mood: string;
+  text: string;
+  usage: string;
+}
 export interface AssetSearch {
-  kind: 'image' | 'audio';
+  kind: 'image' | 'audio' | 'font' | 'text';
   query: string;
   total: number;
-  results: AssetResult[];
+  results: Array<AssetResult | FontAsset | TextAsset>;
   note: string;
 }
 export interface UploadResult {
@@ -374,6 +393,6 @@ export const api = {
     request<Skill>(`/skills/${encodeURIComponent(name)}`, json('PUT', { content })),
   deleteSkill: (name: string) =>
     request<undefined>(`/skills/${encodeURIComponent(name)}`, { method: 'DELETE' }),
-  searchAssets: (kind: 'image' | 'audio', q: string, license?: string) =>
+  searchAssets: (kind: 'image' | 'audio' | 'font' | 'text', q: string, license?: string) =>
     request<AssetSearch>(`/assets${query({ kind, q, license })}`),
 };

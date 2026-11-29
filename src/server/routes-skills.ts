@@ -41,7 +41,7 @@ export function registerSkillRoutes(app: FastifyInstance, deps: AppDeps): void {
   app.get('/api/assets', async (request) => {
     const query = z
       .object({
-        kind: z.enum(['image', 'audio']).default('image'),
+        kind: z.enum(['image', 'audio', 'font', 'text']).default('image'),
         q: z.string().min(1),
         license: z.string().optional(),
         limit: z.coerce.number().int().min(1).max(20).default(8),

@@ -32,7 +32,7 @@ import { readTasteFile } from '../core/taste.js';
 import { AppError, type AudioAnalysis, type CoreContext } from '../types.js';
 import { audioSummaryPath, soundMapPath } from '../analysis/audio.js';
 import { readJsonFile, safeJoin } from '../core/paths.js';
-import { compareSound, resolveDraftPath, reusePlan } from '../analysis/sound-report.js';
+import { compareSound, feelInfo, resolveDraftPath, reusePlan } from '../analysis/sound-report.js';
 import { listSkills, skillText } from '../skills/index.js';
 import { EDIT_PLAN } from '../skills/plan.js';
 import { searchAssets, type AssetKind } from '../assets/openverse.js';
@@ -343,6 +343,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           hasAudio: audio.hasAudio,
           summary: audio.summary,
           reusePlan: reusePlan(audio),
+          feel: feelInfo(audio),
           warnings: audio.warnings,
           peakMoments: audio.peaks.slice(0, detail === 'brief' ? 6 : 40),
           soundMapPath: soundMap,
@@ -598,6 +599,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   );
 
   const assetInput = {
+    kind: z.enum(['image', 'audio', 'font', 'text']).default('image'),
     query: z.string().min(1),
     license: z.string().optional(),
     limit: z.number().int().min(1).max(20).default(8),
@@ -606,14 +608,14 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   server.registerTool(
     'get_assets',
     {
-      title: 'Get free licensed images',
+      title: 'Get free assets and fonts',
       description:
-        'Search Openverse for free, Creative-Commons images. Use it when the user wants more pictures than their library has. Returns licence and credit text — always credit when the licence asks for it.',
+        'Search for free assets: images/audio from Openverse, plus bundled licensed fonts and tested copy patterns. Prefer these over drawing visuals in code. Returns licence and credit text — always credit when the licence asks for it.',
       inputSchema: assetInput,
     },
     async (input) => {
       try {
-        return ok(await searchAssets('image' as AssetKind, input));
+        return ok(await searchAssets(input.kind as AssetKind, input));
       } catch (error) {
         return fail(error);
       }
