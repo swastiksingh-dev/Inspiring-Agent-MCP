@@ -336,6 +336,12 @@ Issues and pull requests are welcome. Keep changes small, run lint, typecheck an
 
 Deliberately **not** in v1 (future work): built-in AI descriptions, semantic/embedding search, shareable taste packs, a browser extension and a tray app.
 
+### Contributors
+
+- **Swastik Singh** ([@swastiksingh-dev](https://github.com/swastiksingh-dev)) — project author and maintainer.
+
+Coding agents assisted with implementation and verification; the maintainer reviews all work and performs every release. See [CONTRIBUTORS.md](CONTRIBUTORS.md).
+
 ## 10. License
 
 MIT — see [LICENSE](LICENSE).
