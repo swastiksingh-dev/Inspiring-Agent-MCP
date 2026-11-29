@@ -87,8 +87,10 @@ test('approve an inbox item from the queue', async ({ page }) => {
 
 test('keyboard shortcuts: / focuses search and Ctrl+K opens palette', async ({ page }) => {
   await page.goto('/');
+  const search = page.getByRole('searchbox', { name: 'Search library' });
+  await expect(search).toBeVisible();
   await page.keyboard.press('/');
-  await expect(page.getByRole('searchbox', { name: 'Search library' })).toBeFocused();
+  await expect(search).toBeFocused();
   // Blur the search field by focusing a harmless element, not by clicking the
   // sidebar at an arbitrary coordinate (which can navigate away).
   await page.getByRole('heading', { level: 1 }).first().click();

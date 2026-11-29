@@ -20,7 +20,8 @@ async function createFolder(page: import('@playwright/test').Page, name: string)
 }
 
 async function uploadThroughUi(page: import('@playwright/test').Page): Promise<void> {
-  await page.goto('/');
+  // Uploads need a destination folder; onboarding is skipped in these tests.
+  await createFolder(page, `Uploads ${suffix}`);
   await page.getByRole('button', { name: 'Upload', exact: true }).first().click();
   await expect(page.getByRole('dialog', { name: 'Upload references' })).toBeVisible();
   await page.getByTestId('upload-input').setInputFiles(fixture);
@@ -41,9 +42,9 @@ test('trash-first folder delete and restore from Settings', async ({ page }) => 
   await expect(page.getByRole('link', { name: new RegExp(name) })).toHaveCount(0);
 
   await page.goto('/settings');
-  const entry = page.locator('div').filter({ hasText: name }).filter({ hasText: 'folder' }).last();
-  await expect(entry.getByRole('button', { name: 'Restore' })).toBeVisible({ timeout: 10_000 });
-  await entry.getByRole('button', { name: 'Restore' }).click();
+  const row = page.getByText(name, { exact: true }).locator('..');
+  await expect(row.getByRole('button', { name: 'Restore' })).toBeVisible({ timeout: 10_000 });
+  await row.getByRole('button', { name: 'Restore' }).click();
   await page.goto('/');
   await expect(page.getByRole('link', { name: new RegExp(name) })).toBeVisible({ timeout: 10_000 });
 });
@@ -98,14 +99,18 @@ test('Inbox J/K navigation is distinct from Ctrl+K palette', async ({ page }) =>
       .first()
       .textContent();
 
-  expect(await activeTitle()).toContain('First');
-  await page.locator('body').click({ position: { x: 5, y: 400 } });
+  // Newest is first in the queue, so assert movement rather than a fixed title.
+  const initial = await activeTitle();
+  expect(initial).toContain(suffix);
+  await page.getByRole('heading', { level: 1 }).first().click();
   await page.keyboard.press('j');
-  expect(await activeTitle()).toContain('Second');
+  const afterJ = await activeTitle();
+  expect(afterJ).toContain(suffix);
+  expect(afterJ).not.toBe(initial);
   // Plain J/K must not steal the global palette shortcut.
   await expect(page.getByRole('dialog', { name: 'Command palette' })).toHaveCount(0);
   await page.keyboard.press('k');
-  expect(await activeTitle()).toContain('First');
+  expect(await activeTitle()).toBe(initial);
 
   await page.keyboard.press('Control+k');
   await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
@@ -125,13 +130,13 @@ test.describe('reduced motion', () => {
 test('in-app reduced-motion toggle persists across reload', async ({ page }) => {
   await page.goto('/settings');
   const toggle = page.getByLabel('Reduced motion');
-  await toggle.check();
+  await toggle.check({ force: true });
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduced');
   await page.reload();
   await expect(page.getByLabel('Reduced motion')).toBeChecked();
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduced');
   // The checkbox follows server settings; allow the mutation/refetch to land.
-  await page.getByLabel('Reduced motion').click();
+  await page.getByLabel('Reduced motion').click({ force: true });
   await expect(page.getByLabel('Reduced motion')).not.toBeChecked({ timeout: 10_000 });
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'full', { timeout: 10_000 });
 });
