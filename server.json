@@ -8,7 +8,7 @@
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
-      "identifier": "inspiring-agent-mcp",
+      "identifier": "@swastiksinghdev/inspiring-agent-mcp",
       "version": "1.0.0",
       "runtimeHint": "npx",
       "runtimeArguments": [
@@ -42,7 +42,7 @@
       "tool": "manual",
       "version": "1.0.0",
       "surface": {
-        "stdioCommand": "npx -y inspiring-agent-mcp --stdio",
+        "stdioCommand": "npx -y @swastiksinghdev/inspiring-agent-mcp --stdio",
         "httpEndpoint": "http://127.0.0.1:4747/mcp",
         "toolCount": 29,
         "tools": [

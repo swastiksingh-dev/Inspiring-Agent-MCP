@@ -161,7 +161,7 @@ npm 11.6+ may print `install-scripts  ... not yet covered by allowScripts` for
 own approval system reading **your project's** `allowScripts` setting; it is not
 an error and the install still succeeds. Run `npm install-scripts ls` to review,
 and `npm install-scripts approve better-sqlite3 ffmpeg-static` in your project if
-you want the warning gone. Verify the result with `npx inspiring-agent-mcp doctor`.
+you want the warning gone. Verify the result with `npx @swastiksinghdev/inspiring-agent-mcp doctor`.
 No binary is downloaded at app startup — only the approved install step fetches
 the prebuilt SQLite binding and ffmpeg binary.
 

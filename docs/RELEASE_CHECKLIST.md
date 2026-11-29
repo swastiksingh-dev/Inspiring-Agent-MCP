@@ -32,9 +32,11 @@ npm publish --access public
 fresh backend and dashboard. Do **not** add `--provenance` for a local publish:
 OIDC provenance only works from the prepared GitHub Actions workflow.
 
-If the unscoped name is unavailable at publish time, either bump the version or
-publish as `@swastiksingh-dev/inspiring-agent-mcp` and update the README,
-`server.json` and connect snippets accordingly.
+v1.0.0 is published as the scoped package
+`@swastiksinghdev/inspiring-agent-mcp` because the unscoped name was
+unpublished recently and npm blocks republishing for 24 hours. Keep the README,
+`server.json` and connect snippets on this exact name. If you reclaim the
+unscoped name later, update all of them together in one change.
 
 ## 3. GitHub release (owner)
 
@@ -57,9 +59,9 @@ gh release create v1.0.0 --title "v1.0.0 — Give your AI agent taste" --notes-f
 ## 4. Post-release smoke test (owner, clean machine)
 
 ```bash
-npx inspiring-agent-mcp --version
-npx inspiring-agent-mcp doctor
-npx inspiring-agent-mcp
+npx @swastiksinghdev/inspiring-agent-mcp --version
+npx @swastiksinghdev/inspiring-agent-mcp doctor
+npx @swastiksinghdev/inspiring-agent-mcp
 # open http://localhost:4747 and complete the three-step onboarding
 ```
 

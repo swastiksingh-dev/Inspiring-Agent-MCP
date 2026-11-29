@@ -3,7 +3,7 @@
 Inspiring Agent MCP is a single background server that owns your library. AI clients connect to it in one of two ways:
 
 - **Streamable HTTP** — `http://127.0.0.1:4747/mcp` (the server must already be running).
-- **stdio bridge** — `npx -y inspiring-agent-mcp --stdio` (starts the server if it is not already running, then proxies stdio ↔ HTTP).
+- **stdio bridge** — `npx -y @swastiksinghdev/inspiring-agent-mcp --stdio` (starts the server if it is not already running, then proxies stdio ↔ HTTP).
 
 Use **`127.0.0.1`**, not `localhost`. On this machine `localhost` resolves to IPv6 `::1` first while the server binds IPv4 only, which gives connection timeouts/refusals.
 
@@ -12,7 +12,7 @@ Use **`127.0.0.1`**, not `localhost`. On this machine `localhost` resolves to IP
 > - ✅ **OpenCode** — verified against this project's own config (`opencode.json.example`) and research notes, OpenCode 2.3.2, 2026-11-27.
 > - ✅ **Claude Code** — verified via Context7 docs `/anthropics/claude-code`, 2026-11-29 (CLI subcommands, scopes, `.mcp.json` `mcpServers` shape, transport types).
 > - ⚠️ **Claude Desktop, Cursor, Windsurf** — **UNVERIFIED.** No current official docs for these clients were reachable through the available documentation lookup, so their config file shapes below are provided as the commonly used format only. Confirm them against the vendor's current docs before relying on them. Do not treat these snippets as guaranteed.
-> - The **server command** (`npx -y inspiring-agent-mcp --stdio`) is verified; the per-client wrapper around it is what may differ.
+> - The **server command** (`npx -y @swastiksinghdev/inspiring-agent-mcp --stdio`) is verified; the per-client wrapper around it is what may differ.
 
 ## Before you start
 
@@ -61,7 +61,7 @@ Published install:
     "servers": {
       "inspiring-agent": {
         "type": "local",
-        "command": ["npx", "-y", "inspiring-agent-mcp", "--stdio"],
+        "command": ["npx", "-y", "@swastiksinghdev/inspiring-agent-mcp", "--stdio"],
         "enabled": true,
         "timeout": 30000
       }
@@ -110,15 +110,15 @@ Claude Code supports `claude mcp add`, `add-json`, `list`, `get`, `remove`, and 
 ### Add the stdio bridge (CLI)
 
 ```bash
-claude mcp add --scope user inspiring-agent -- npx -y inspiring-agent-mcp --stdio
+claude mcp add --scope user inspiring-agent -- npx -y @swastiksinghdev/inspiring-agent-mcp --stdio
 ```
 
-If `npx` is not directly spawnable on your machine, replace the command with `cmd /c npx -y inspiring-agent-mcp --stdio` or point at `node` with the tsx entry as shown in the OpenCode section.
+If `npx` is not directly spawnable on your machine, replace the command with `cmd /c npx -y @swastiksinghdev/inspiring-agent-mcp --stdio` or point at `node` with the tsx entry as shown in the OpenCode section.
 
 ### Add via JSON
 
 ```bash
-claude mcp add-json inspiring-agent '{"type":"stdio","command":"npx","args":["-y","inspiring-agent-mcp","--stdio"]}'
+claude mcp add-json inspiring-agent '{"type":"stdio","command":"npx","args":["-y","@swastiksinghdev/inspiring-agent-mcp","--stdio"]}'
 ```
 
 ### Project `.mcp.json` (project scope, committable)
@@ -128,7 +128,7 @@ claude mcp add-json inspiring-agent '{"type":"stdio","command":"npx","args":["-y
   "mcpServers": {
     "inspiring-agent": {
       "command": "npx",
-      "args": ["-y", "inspiring-agent-mcp", "--stdio"],
+      "args": ["-y", "@swastiksinghdev/inspiring-agent-mcp", "--stdio"],
       "env": {}
     }
   }
@@ -155,7 +155,7 @@ Claude Desktop reads `claude_desktop_config.json` (typically under the applicati
   "mcpServers": {
     "inspiring-agent": {
       "command": "npx",
-      "args": ["-y", "inspiring-agent-mcp", "--stdio"]
+      "args": ["-y", "@swastiksinghdev/inspiring-agent-mcp", "--stdio"]
     }
   }
 }
@@ -174,7 +174,7 @@ Cursor uses a project file at `.cursor/mcp.json` (and, in some versions, a user-
   "mcpServers": {
     "inspiring-agent": {
       "command": "npx",
-      "args": ["-y", "inspiring-agent-mcp", "--stdio"]
+      "args": ["-y", "@swastiksinghdev/inspiring-agent-mcp", "--stdio"]
     }
   }
 }
@@ -193,7 +193,7 @@ Windsurf has used a user-level `mcp_config.json` (under its configuration direct
   "mcpServers": {
     "inspiring-agent": {
       "command": "npx",
-      "args": ["-y", "inspiring-agent-mcp", "--stdio"]
+      "args": ["-y", "@swastiksinghdev/inspiring-agent-mcp", "--stdio"]
     }
   }
 }
@@ -208,7 +208,7 @@ Windsurf has used a user-level `mcp_config.json` (under its configuration direct
 Any client that can spawn a stdio MCP server can use the verified bridge command:
 
 ```bash
-npx -y inspiring-agent-mcp --stdio
+npx -y @swastiksinghdev/inspiring-agent-mcp --stdio
 ```
 
 From a source checkout on Windows, use:

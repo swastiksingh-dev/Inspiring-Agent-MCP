@@ -27,7 +27,7 @@ defaults.
 ## Quick start
 
 ```bash
-npx inspiring-agent-mcp
+npx @swastiksinghdev/inspiring-agent-mcp
 # open http://localhost:4747
 ```
 
@@ -39,7 +39,7 @@ Connect OpenCode with the local stdio entry:
     "servers": {
       "inspiring-agent": {
         "type": "local",
-        "command": ["npx", "-y", "inspiring-agent-mcp", "--stdio"]
+        "command": ["npx", "-y", "@swastiksinghdev/inspiring-agent-mcp", "--stdio"]
       }
     }
   }

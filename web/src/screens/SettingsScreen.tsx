@@ -32,7 +32,7 @@ const SNIPPETS: Record<string, string> = {
     "servers": {
       "inspiring-agent": {
         "type": "local",
-        "command": ["npx", "-y", "inspiring-agent-mcp", "--stdio"]
+        "command": ["npx", "-y", "@swastiksinghdev/inspiring-agent-mcp", "--stdio"]
       }
     }
   }
@@ -41,7 +41,7 @@ const SNIPPETS: Record<string, string> = {
 // { "type": "remote", "url": "http://127.0.0.1:4747/mcp" }`,
   'Claude Code': `claude mcp add --transport http inspiring-agent http://localhost:4747/mcp
 # or stdio:
-claude mcp add inspiring-agent -- npx -y inspiring-agent-mcp --stdio`,
+claude mcp add inspiring-agent -- npx -y @swastiksinghdev/inspiring-agent-mcp --stdio`,
   Cursor: `// Cursor Settings → MCP → Add new global MCP server
 {
   "mcpServers": {
@@ -229,7 +229,7 @@ export function SettingsScreen() {
           <div className="flex flex-wrap items-center gap-3 rounded-control border border-accent/40 bg-accent/10 p-3 text-[13px] text-text">
             <span>A newer version is available — v{updateInfo.latest}.</span>
             <a
-              href="https://www.npmjs.com/package/inspiring-agent-mcp"
+              href="https://www.npmjs.com/package/@swastiksinghdev/inspiring-agent-mcp"
               target="_blank"
               rel="noopener noreferrer"
               className="font-mono text-accent hover:underline"

@@ -178,7 +178,7 @@ async function runDoctor(config: Config): Promise<void> {
 async function main(): Promise<void> {
   const { config, stdio, help, version, command } = parseCliArgs(process.argv.slice(2));
   if (version) {
-    process.stdout.write(`inspiring-agent-mcp ${PACKAGE_VERSION}\n`);
+    process.stdout.write(`@swastiksinghdev/inspiring-agent-mcp ${PACKAGE_VERSION}\n`);
     return;
   }
   if (help) {

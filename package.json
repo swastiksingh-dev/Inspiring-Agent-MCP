@@ -1,16 +1,16 @@
 {
-  "name": "inspiring-agent-mcp",
+  "name": "@swastiksinghdev/inspiring-agent-mcp",
   "version": "1.0.0",
   "description": "Local-first creative inspiration and taste library for AI agents, exposed over MCP",
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/swastiksingh-dev/Inspiring-Agent-MCP.git"
+    "url": "git+https://github.com/swastiksingh-dev/inspiring-agent-mcp.git"
   },
-  "homepage": "https://github.com/swastiksingh-dev/Inspiring-Agent-MCP#readme",
+  "homepage": "https://github.com/swastiksingh-dev/inspiring-agent-mcp#readme",
   "bugs": {
-    "url": "https://github.com/swastiksingh-dev/Inspiring-Agent-MCP/issues"
+    "url": "https://github.com/swastiksingh-dev/inspiring-agent-mcp/issues"
   },
   "keywords": [
     "mcp",

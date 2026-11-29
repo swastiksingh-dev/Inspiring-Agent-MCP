@@ -22,7 +22,7 @@ Server ──▶ core/ ──▶ SQLite index + files on disk
 
 A single background server listens on **`127.0.0.1:4747`** and owns the database, the analysis queue and the SSE hub. Multiple agents can connect at once. The port is fixed so agents always know the URL; if it is busy the server prints a clear error and exits — it never silently switches to another port.
 
-The **stdio bridge** (`npx inspiring-agent-mcp --stdio`) is a thin proxy, not a second library owner. It checks `/api/health`; if the server is down it starts it, then proxies stdio ↔ HTTP MCP. It never opens the database directly. Running one server per agent would cause port and database fights, so this is a deliberate, locked decision.
+The **stdio bridge** (`npx @swastiksinghdev/inspiring-agent-mcp --stdio`) is a thin proxy, not a second library owner. It checks `/api/health`; if the server is down it starts it, then proxies stdio ↔ HTTP MCP. It never opens the database directly. Running one server per agent would cause port and database fights, so this is a deliberate, locked decision.
 
 The server binds only `127.0.0.1` and validates Host/Origin on every route to block DNS-rebinding and drive-by browser calls. There are no accounts, no telemetry and no startup network calls. Outbound requests happen only when you trigger a link download, a downloader update, an asset search, or a AI endpoint you configured yourself.
 

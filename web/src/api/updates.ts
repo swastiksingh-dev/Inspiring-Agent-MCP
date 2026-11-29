@@ -32,14 +32,14 @@ export async function checkForUpdates(force = false): Promise<UpdateInfo | null>
     const health = await api.health();
     // The search endpoint returns 200 even before the package is published.
     const response = await fetch(
-      'https://registry.npmjs.org/-/v1/search?text=inspiring-agent-mcp&size=5',
+      'https://registry.npmjs.org/-/v1/search?text=@swastiksinghdev/inspiring-agent-mcp&size=5',
       { cache: 'no-store' },
     );
     if (!response.ok) return null;
     const data = (await response.json()) as {
       objects?: Array<{ package: { name: string; version: string } }>;
     };
-    const published = data.objects?.find((entry) => entry.package.name === 'inspiring-agent-mcp');
+    const published = data.objects?.find((entry) => entry.package.name === '@swastiksinghdev/inspiring-agent-mcp');
     const latest = published?.package.version;
     if (!latest) return null;
     const info: UpdateInfo = {

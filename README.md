@@ -10,7 +10,7 @@
 
 ### Give your AI agent taste.
 
-![npm version](https://img.shields.io/npm/v/inspiring-agent-mcp)
+![npm version](https://img.shields.io/npm/v/%40swastiksinghdev%2Finspiring-agent-mcp)
 ![license](https://img.shields.io/badge/license-MIT-3E6FB0)
 ![tools](https://img.shields.io/badge/29-MCP%20tools-E8805F)
 ![privacy](https://img.shields.io/badge/local--first-no%20telemetry-8A8A8A)
@@ -44,7 +44,7 @@ The numbers above are the measured before/after on one real reference item (the 
 ## 2. 60-second quickstart
 
 ```bash
-npx inspiring-agent-mcp
+npx @swastiksinghdev/inspiring-agent-mcp
 # dashboard    → http://localhost:4747
 # MCP endpoint → http://127.0.0.1:4747/mcp
 ```
@@ -53,7 +53,7 @@ npx inspiring-agent-mcp
 2. Connect your agent with one of the snippets below (or point it at the HTTP endpoint).
 3. In a new chat, say **"Use my taste profile"** — the agent loads the `use_my_taste` prompt, which tells it to read taste first and follow the director loop.
 
-Prefer an agent that only speaks stdio? `npx inspiring-agent-mcp --stdio` starts the shared server if it isn't already running, then proxies stdio to it. There is still only **one** server: it owns the library, and every bridge and agent connects to it.
+Prefer an agent that only speaks stdio? `npx @swastiksinghdev/inspiring-agent-mcp --stdio` starts the shared server if it isn't already running, then proxies stdio to it. There is still only **one** server: it owns the library, and every bridge and agent connects to it.
 
 ![Library home](web/public/assets/screenshots/01-home.png)
 
@@ -90,7 +90,7 @@ Verified on OpenCode 2.3.2: MCP servers live under `mcp.servers`, and `type` is 
     "servers": {
       "inspiring-agent": {
         "type": "local",
-        "command": ["npx", "-y", "inspiring-agent-mcp", "--stdio"]
+        "command": ["npx", "-y", "@swastiksinghdev/inspiring-agent-mcp", "--stdio"]
       }
     }
   }
@@ -126,7 +126,7 @@ The Claude Code MCP config shape was not verified in this pass (U-01). See `docs
 <details>
 <summary><b>Claude Desktop — config format needs verification</b></summary>
 
-Claude Desktop is a stdio-only client, so it uses the bridge (`npx -y inspiring-agent-mcp --stdio`). The exact JSON envelope and key names were not verified here (U-01); see `docs/clients.md` and the client's docs. Do not use a snippet from an older tutorial without checking it.
+Claude Desktop is a stdio-only client, so it uses the bridge (`npx -y @swastiksinghdev/inspiring-agent-mcp --stdio`). The exact JSON envelope and key names were not verified here (U-01); see `docs/clients.md` and the client's docs. Do not use a snippet from an older tutorial without checking it.
 
 </details>
 

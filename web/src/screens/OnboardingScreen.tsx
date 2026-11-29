@@ -39,7 +39,7 @@ const SNIPPETS: Record<string, string> = {
     "servers": {
       "inspiring-agent": {
         "type": "local",
-        "command": ["npx", "-y", "inspiring-agent-mcp", "--stdio"]
+        "command": ["npx", "-y", "@swastiksinghdev/inspiring-agent-mcp", "--stdio"]
       }
     }
   }

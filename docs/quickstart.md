@@ -13,7 +13,7 @@ Commands are secondary — do them only when they appear.
 One command starts everything. The first run creates your library folder (by default `~/InspiringAgent`, overridable with `INSPIRING_AGENT_HOME` or `--home`) and a root `taste.md`.
 
 ```bash
-npx inspiring-agent-mcp
+npx @swastiksinghdev/inspiring-agent-mcp
 ```
 
 Open the dashboard at **http://127.0.0.1:4747**. The server is fixed to port 4747 on `127.0.0.1` so agents always know where to find it. If the port is busy you get a clear error — it will never silently switch. See [troubleshooting.md](troubleshooting.md) if that happens.
@@ -69,7 +69,7 @@ launch, saas, kinetic, minimal
 Add Inspiring Agent MCP to your client using [clients.md](clients.md). In short:
 
 - **OpenCode** — add an entry under `mcp.servers`, type `remote` with URL `http://127.0.0.1:4747/mcp`, or type `local` with the stdio command. Use `127.0.0.1`, not `localhost`.
-- **Claude Code** — `claude mcp add --scope user inspiring-agent -- npx -y inspiring-agent-mcp --stdio`.
+- **Claude Code** — `claude mcp add --scope user inspiring-agent -- npx -y @swastiksinghdev/inspiring-agent-mcp --stdio`.
 - Other clients — see the client-by-client guide; some formats are marked unverified.
 
 Confirm the link by asking your agent:
