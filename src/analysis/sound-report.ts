@@ -1,6 +1,7 @@
 import type { AudioAnalysis, CoreContext } from '../types.js';
-import { safeJoin } from '../core/paths.js';
-import { analyzeAudio } from './audio.js';
+import { readJsonFile, safeJoin } from '../core/paths.js';
+import { analysisDir } from '../core/items.js';
+import { loadAudioForComparison, readAudioSummary } from './audio.js';
 
 function clock(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined) return 'the end';
@@ -130,9 +131,11 @@ export async function compareSound(
   ctx: CoreContext,
   reference: AudioAnalysis,
   draftRelativePath: string,
+  preloadedDraft?: AudioAnalysis,
 ): Promise<SoundComparison> {
   // Containment is enforced before this call by the caller (safeJoin).
-  const draft = await analyzeAudio(ctx, 'sound-comparison', draftRelativePath);
+  // Never write audio.json / sound-map.jpg into the draft's cache while comparing.
+  const draft = preloadedDraft ?? (await loadAudioForComparison(ctx, draftRelativePath));
   const differences: string[] = [];
   if (!draft.hasAudio) {
     differences.push('The draft has no audio track at all. Add a licensed music bed before rendering.');
@@ -218,4 +221,397 @@ export function resolveDraftPath(ctx: CoreContext, raw: string): string {
     throw new Error('Path must be inside the Inspiring Agent library.');
   }
   return relative;
+}
+
+/* ------------------------------------------------------------------ *
+ * Frozen contracts: beat grid + visual fit scorecard.                 *
+ * Every tempo figure below is ESTIMATED by the local DSP pass.        *
+ * No model, no network, and no write into the draft's analysis cache.  *
+ * ------------------------------------------------------------------ */
+
+/** A beat/sound-change moment mapped to cut frames at common rates. */
+export interface CutGridPoint {
+  sec: number;
+  frame24: number;
+  frame30: number;
+  frame60: number;
+  strength: number;
+  kind: string;
+}
+
+function round(value: number, places: number): number {
+  const factor = 10 ** places;
+  return Math.round(value * factor) / factor;
+}
+
+/** Strength of the measured sound change at a moment, 0..1. */
+function beatStrength(audio: AudioAnalysis, sec: number): number {
+  const near = audio.timeline.filter((point) => Math.abs(point.time - sec) <= 0.15);
+  if (near.length === 0) return 0.5;
+  const levels = near.map((point) => point.rmsDb);
+  const spread = Math.max(...levels) - Math.min(...levels);
+  return round(Math.max(0, Math.min(1, spread / 12)), 2);
+}
+
+/**
+ * Map estimated sound-change moments to cut frames at 24/30/60 fps.
+ * `sceneTimestamps` are optional visual cuts from the cached analysis; a beat
+ * that coincides with one is labelled `beat+cut`. BPM remains ESTIMATED.
+ */
+export function buildCutGrid(audio: AudioAnalysis, sceneTimestamps: number[] = []): CutGridPoint[] {
+  if (!audio.hasAudio || audio.peaks.length === 0) return [];
+  const duration = audio.durationSec ?? 0;
+  return audio.peaks
+    .filter((sec) => sec >= 0 && (!duration || sec <= duration + 0.5))
+    .map((sec) => ({
+      sec: round(sec, 3),
+      frame24: Math.round(sec * 24),
+      frame30: Math.round(sec * 30),
+      frame60: Math.round(sec * 60),
+      strength: beatStrength(audio, sec),
+      kind: sceneTimestamps.some((cut) => Math.abs(cut - sec) <= 0.12) ? 'beat+cut' : 'beat',
+    }));
+}
+
+export interface FitScorecard {
+  score: number;
+  passed: boolean;
+  blockers: string[];
+  warnings: string[];
+  passedChecks: string[];
+}
+
+export interface FitOptions {
+  /** Visual cut times in seconds, when the caller has them (e.g. sceneTimestamps). */
+  cuts?: number[];
+}
+
+function estimatedBeatPeriod(audio: AudioAnalysis): number | null {
+  if (audio.estimatedBpm && audio.estimatedBpm > 0) return 60 / audio.estimatedBpm;
+  const gaps = audio.peaks
+    .slice(1)
+    .map((time, index) => time - (audio.peaks[index] ?? 0))
+    .filter((gap) => gap >= 0.25 && gap <= 1.0);
+  if (gaps.length < 2) return null;
+  const sorted = [...gaps].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)] ?? null;
+}
+
+function meanDbAt(values: number[]): number | null {
+  return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+}
+
+/**
+ * Plain pass/fail gate for an edit. Real problems go in `blockers`;
+ * "no large difference" notes go in `passedChecks` or `warnings` only.
+ * A clean draft can pass with blockers.length === 0.
+ */
+export function scoreVisualFit(
+  reference: AudioAnalysis,
+  draft: AudioAnalysis,
+  options: FitOptions = {},
+): FitScorecard {
+  const blockers: string[] = [];
+  const warnings: string[] = [];
+  const passedChecks: string[] = [];
+  let score = 100;
+  const deduct = (points: number): void => {
+    score = Math.max(0, score - points);
+  };
+
+  if (!draft.hasAudio) {
+    blockers.push('The draft has no audio track. Add a licensed music bed before rendering.');
+    deduct(40);
+    return {
+      score,
+      passed: false,
+      blockers,
+      warnings,
+      passedChecks,
+    };
+  }
+
+  if (reference.meanDb !== null && draft.meanDb !== null) {
+    const delta = draft.meanDb - reference.meanDb;
+    if (Math.abs(delta) > 3) {
+      blockers.push(
+        `Average loudness drifts ${Math.abs(delta).toFixed(1)} dB ${delta > 0 ? 'above' : 'below'} the reference. Match its level without flattening the dynamics.`,
+      );
+      deduct(15);
+    } else if (Math.abs(delta) > 1.5) {
+      warnings.push(
+        `Average loudness is ${Math.abs(delta).toFixed(1)} dB ${delta > 0 ? 'above' : 'below'} the reference. A small trim would bring it closer.`,
+      );
+      deduct(5);
+    } else {
+      passedChecks.push('Overall loudness is close to the reference.');
+    }
+  }
+
+  if (draft.maxDb !== null && draft.maxDb > -1) {
+    blockers.push('The draft peaks close to clipping. Pull the loudest moment down to leave headroom.');
+    deduct(10);
+  } else {
+    passedChecks.push('The draft has headroom at its peak.');
+  }
+
+  const duration = draft.durationSec ?? 0;
+  const earlyMean = meanDbAt(
+    draft.timeline.filter((point) => point.time < duration * 0.25).map((point) => point.rmsDb),
+  );
+  const lateMean = meanDbAt(
+    draft.timeline.filter((point) => point.time > duration * 0.75).map((point) => point.rmsDb),
+  );
+  if (earlyMean !== null && lateMean !== null) {
+    const drift = lateMean - earlyMean;
+    if (drift > 8) {
+      blockers.push(
+        `Loudness drifts upward by ${drift.toFixed(1)} dB across the draft. Bring the later section down so the ending can breathe.`,
+      );
+      deduct(12);
+    } else if (Math.abs(drift) > 4) {
+      warnings.push(
+        `Loudness changes by ${Math.abs(drift).toFixed(1)} dB from start to end. Check that this is intentional.`,
+      );
+      deduct(4);
+    } else {
+      passedChecks.push('Loudness stays stable across the draft.');
+    }
+  }
+
+  // A dead-hold is a silent stretch that also has no picture change in it.
+  const endZone = duration * 0.8;
+  const holds = draft.silences.filter((gap) => gap.end - gap.start > 2.2 && gap.start < endZone);
+  if (holds.length) {
+    const worst = holds.reduce((a, b) => (b.end - b.start > a.end - a.start ? b : a));
+    const hasCutInside = (options.cuts ?? []).some((cut) => cut > worst.start && cut < worst.end);
+    if (!hasCutInside) {
+      blockers.push(
+        `Static dead-hold of ${(worst.end - worst.start).toFixed(1)} s at ${clock(worst.start)}: no sound change and no cut for more than 2.2 s. Add a cut or a licensed sound.`,
+      );
+      deduct(15);
+    } else {
+      passedChecks.push('Long silent stretches contain a picture cut, so they do not read as dead-holds.');
+    }
+  } else {
+    passedChecks.push('No static dead-hold longer than 2.2 s.');
+  }
+
+  const refEnd = [...reference.silences]
+    .reverse()
+    .find((gap) => gap.start > (reference.durationSec ?? 0) * 0.75);
+  const draftEnd = [...draft.silences]
+    .reverse()
+    .find((gap) => gap.start > duration * 0.75);
+  if (refEnd && !draftEnd) {
+    blockers.push(
+      `The reference goes quiet near ${clock(refEnd.start)} but the draft does not. Leave a pause before the final mark.`,
+    );
+    deduct(20);
+  } else if (refEnd && draftEnd) {
+    passedChecks.push('The draft keeps a quiet ending like the reference.');
+  } else if (draftEnd) {
+    passedChecks.push('The draft ends quietly.');
+  } else {
+    warnings.push('Neither edit has a measured end silence; check the ending by eye and ear.');
+    deduct(5);
+  }
+
+  const cuts = options.cuts ?? [];
+  const period = estimatedBeatPeriod(draft);
+  if (cuts.length >= 2 && period) {
+    const phase = draft.peaks[0] ?? 0;
+    const misses = cuts.filter((cut) => {
+      const nearest = phase + Math.round((cut - phase) / period) * period;
+      return Math.abs(cut - nearest) > period * 0.25;
+    }).length;
+    if (misses / cuts.length > 0.6) {
+      blockers.push(
+        `${misses} of ${cuts.length} cuts miss the ESTIMATED beat grid. Re-cut to the measured sound changes instead of an arbitrary rhythm.`,
+      );
+      deduct(15);
+    } else {
+      passedChecks.push(`${cuts.length - misses} of ${cuts.length} cuts sit on the ESTIMATED beat grid.`);
+    }
+  } else {
+    warnings.push(
+      'No cut timestamps were supplied, so cut rhythm against the ESTIMATED beat grid could not be verified.',
+    );
+    deduct(3);
+  }
+
+  score = Math.max(0, Math.min(100, Math.round(score)));
+  return { score, passed: blockers.length === 0, blockers, warnings, passedChecks };
+}
+
+/** Read a cached beat grid without re-running ffmpeg or any analysis. */
+export async function readCutGrid(
+  ctx: CoreContext,
+  source: string | Record<string, unknown> | null | undefined,
+): Promise<CutGridPoint[] | null> {
+  if (!source) return null;
+  if (typeof source === 'object') {
+    const existing = (source as { cutGrid?: unknown }).cutGrid;
+    if (Array.isArray(existing)) return existing as CutGridPoint[];
+    const embedded = (source as { audio?: AudioAnalysis }).audio;
+    if (embedded && typeof embedded === 'object' && Array.isArray(embedded.timeline)) {
+      const timestamps = (source as { sceneTimestamps?: unknown }).sceneTimestamps;
+      return buildCutGrid(embedded, Array.isArray(timestamps) ? (timestamps as number[]) : []);
+    }
+    return null;
+  }
+  const audio = await readAudioSummary(ctx, source);
+  if (!audio) return null;
+  const cached = await readJsonFile<{
+    sceneTimestamps?: number[];
+    cutGrid?: CutGridPoint[];
+  }>(safeJoin(ctx.config.homeDir, analysisDir(source), 'analysis.json'));
+  if (Array.isArray(cached?.cutGrid)) return cached.cutGrid;
+  return buildCutGrid(audio, cached?.sceneTimestamps ?? []);
+}
+
+export const getCutGrid = readCutGrid;
+
+export interface EditFitAssessment extends SoundComparison {
+  scorecard: FitScorecard;
+  cutGrid: CutGridPoint[];
+}
+
+/**
+ * One call for Agent 6's `check_my_edit`: comparison, frozen scorecard and
+ * beat-to-frame grid. Reads (or measures in memory) the draft without writing
+ * to its cached audio.json / sound-map.jpg.
+ */
+export async function assessEditFit(
+  ctx: CoreContext,
+  reference: AudioAnalysis,
+  draftRelativePath: string,
+  options: FitOptions = {},
+): Promise<EditFitAssessment> {
+  const draft = await loadAudioForComparison(ctx, draftRelativePath);
+  const comparison = await compareSound(ctx, reference, draftRelativePath, draft);
+  return {
+    ...comparison,
+    scorecard: scoreVisualFit(reference, draft, options),
+    cutGrid: buildCutGrid(draft, options.cuts ?? []),
+  };
+}
+
+/** MCP's optional-helper lookup uses these names; thin aliases declared after the target. */
+export const assessEdit = assessEditFit;
+export const assessFit = assessEditFit;
+
+/* ------------------------------------------------------------------ *
+ * Deterministic DSP fallback reports used by the optional listening   *
+ * tools when the venv exists but model weights are absent.             *
+ * ------------------------------------------------------------------ */
+
+export function dspTimelineReport(audio: AudioAnalysis): string {
+  return [
+    'Deterministic sound timeline (ffmpeg DSP fallback — listening models are not installed).',
+    `Duration: ${audio.durationSec ? `${audio.durationSec.toFixed(1)} s` : 'unknown'}.`,
+    audio.hasAudio
+      ? `Sound changes (estimated): ${audio.peaks.length ? audio.peaks.map(clock).join(', ') : 'none detected'}.`
+      : 'No audio track was found.',
+    `Estimated pulse: ${audio.estimatedBpm ? `about ${audio.estimatedBpm} BPM (ESTIMATED)` : 'not detectable'}.`,
+    `Silent gaps: ${audio.silences.length ? audio.silences.map((gap) => `${clock(gap.start)}–${clock(gap.end)}`).join(', ') : 'none detected'}.`,
+    reusePlan(audio),
+  ].join('\n');
+}
+
+export interface DspSoundProfile {
+  kind: 'dsp-fallback';
+  estimated: true;
+  builtAt: string;
+  sources: Array<{
+    file: string;
+    meanDb: number | null;
+    maxDb: number | null;
+    silenceRatio: number;
+    estimatedBpm: number | null;
+    peaks: number[];
+    character: string;
+  }>;
+  target: {
+    meanDb: number | null;
+    maxDb: number | null;
+    silenceRatio: number;
+    estimatedBpm: number | null;
+    peaks: number[];
+  };
+  note: string;
+}
+
+/** Build a portable DSP profile from measured references — no listening model, no download. */
+export function buildDspProfile(
+  sources: Array<{ file: string; audio: AudioAnalysis }>,
+): { profile: DspSoundProfile; report: string } {
+  const entries = sources.map(({ file, audio }) => ({
+    file,
+    meanDb: audio.meanDb,
+    maxDb: audio.maxDb,
+    silenceRatio: audio.silenceRatio,
+    estimatedBpm: audio.estimatedBpm,
+    peaks: audio.peaks,
+    character: audio.character,
+  }));
+  const first = sources[0]?.audio;
+  const profile: DspSoundProfile = {
+    kind: 'dsp-fallback',
+    estimated: true,
+    builtAt: new Date().toISOString(),
+    sources: entries,
+    target: {
+      meanDb: first?.meanDb ?? null,
+      maxDb: first?.maxDb ?? null,
+      silenceRatio: first?.silenceRatio ?? 0,
+      estimatedBpm: first?.estimatedBpm ?? null,
+      peaks: first?.peaks ?? [],
+    },
+    note: 'Deterministic DSP profile. Tempo values are ESTIMATED; no listening model was used.',
+  };
+  return {
+    profile,
+    report: `DSP profile built from ${entries.length} reference(s). No listening model or model download was used. Tempo is ESTIMATED.`,
+  };
+}
+
+function targetAsAudio(target: DspSoundProfile['target']): AudioAnalysis {
+  return {
+    hasAudio: true,
+    codec: null,
+    channels: null,
+    sampleRate: null,
+    durationSec: null,
+    meanDb: target.meanDb,
+    maxDb: target.maxDb,
+    silenceRatio: target.silenceRatio,
+    silences: [],
+    timeline: [],
+    peaks: target.peaks,
+    estimatedBpm: target.estimatedBpm,
+    character: 'measured reference',
+    summary: '',
+    warnings: [],
+    analyzedAt: new Date().toISOString(),
+  };
+}
+
+/** Deterministic critique when the listening models are unavailable. */
+export function dspCritiqueReport(audio: AudioAnalysis, profile: DspSoundProfile | null): string {
+  const target = profile?.target ?? {
+    meanDb: -14,
+    maxDb: -3,
+    silenceRatio: 0.08,
+    estimatedBpm: audio.estimatedBpm ?? 120,
+    peaks: audio.peaks,
+  };
+  const card = scoreVisualFit(targetAsAudio(target), audio);
+  return [
+    'Deterministic soundtrack critique (ffmpeg DSP fallback — no listening models used).',
+    `Fit score: ${card.score}/100 — ${card.passed ? 'pass' : 'needs fixes'}. Tempo values are ESTIMATED.`,
+    ...card.blockers.map((line) => `BLOCKER: ${line}`),
+    ...card.warnings.map((line) => `NOTE: ${line}`),
+    ...card.passedChecks.map((line) => `OK: ${line}`),
+  ].join('\n');
 }

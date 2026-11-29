@@ -4,20 +4,17 @@ import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import { finished } from 'node:stream/promises';
 import * as archiverModule from 'archiver';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createHarness, type Harness } from './harness.js';
 
 const fixtures = path.dirname(fileURLToPath(import.meta.url)).replace(/integration$/, 'fixtures');
 
+// Fresh home/DB/server for every test; helpers create whatever state a test needs.
 let h: Harness;
-let folderId: string;
-let videoId: string;
-
-beforeAll(async () => {
+beforeEach(async () => {
   h = await createHarness();
 });
-
-afterAll(async () => {
+afterEach(async () => {
   if (h) await h.close();
 });
 
@@ -39,7 +36,19 @@ function postJson(body: unknown): RequestInit {
   };
 }
 
+async function makeFolder(name = 'Launch Videos'): Promise<string> {
+  const folder = await jsonApi<{ id: string; path: string }>('/api/folders', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+  expect(folder.path).toBe(name);
+  expect(await fs.stat(path.join(h.config.libraryDir, name, 'taste.md'))).toBeDefined();
+  return folder.id;
+}
+
 async function upload(
+  folderId: string,
   fileName: string,
 ): Promise<{ items: Array<{ id: string }>; errors: Array<{ code: string }> }> {
   const form = new FormData();
@@ -51,6 +60,14 @@ async function upload(
     items: Array<{ id: string }>;
     errors: Array<{ code: string }>;
   };
+}
+
+async function makeVideo(): Promise<{ folderId: string; videoId: string }> {
+  const folderId = await makeFolder();
+  const uploaded = await upload(folderId, 'sample.mp4');
+  expect(uploaded.errors).toEqual([]);
+  expect(uploaded.items).toHaveLength(1);
+  return { folderId, videoId: uploaded.items[0]!.id };
 }
 
 describe('REST API', () => {
@@ -66,17 +83,7 @@ describe('REST API', () => {
   });
 
   it('does the full folder, taste, upload, analysis, search flow', async () => {
-    const folder = await jsonApi<{ id: string; path: string }>('/api/folders', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'Launch Videos' }),
-    });
-    folderId = folder.id;
-    expect(folder.path).toBe('Launch Videos');
-    expect(
-      await fs.stat(path.join(h.config.libraryDir, 'Launch Videos', 'taste.md')),
-    ).toBeDefined();
-
+    const folderId = await makeFolder();
     const taste = await jsonApi<{ content: string }>(`/api/folders/${folderId}/taste`);
     expect(taste.content).toContain('## What I like here');
     const written = await jsonApi<{ content: string }>(`/api/folders/${folderId}/taste`, {
@@ -86,11 +93,8 @@ describe('REST API', () => {
     });
     expect(written.content).toContain('fast cuts');
 
-    const uploaded = await upload('sample.mp4');
-    expect(uploaded.errors).toEqual([]);
-    expect(uploaded.items).toHaveLength(1);
-    videoId = uploaded.items[0]!.id;
-
+    const uploaded = await upload(folderId, 'sample.mp4');
+    const videoId = uploaded.items[0]!.id;
     const pending = await jsonApi<{ items: Array<{ analysisStatus: string }> }>('/api/items');
     expect(['pending', 'running', 'done']).toContain(pending.items[0]?.analysisStatus);
     await h.deps.queue.waitForIdle(30_000);
@@ -124,6 +128,7 @@ describe('REST API', () => {
   });
 
   it('handles moodboards, usage feedback, trash/restore, backup and rescan', async () => {
+    const { folderId, videoId } = await makeVideo();
     const board = await jsonApi<{ id: string }>('/api/moodboards', postJson({ name: 'Board' }));
     await api(`/api/moodboards/${board.id}/items`, postJson({ itemId: videoId, note: 'hero' }));
     const boardDetail = await jsonApi<{ items: unknown[] }>(`/api/moodboards/${board.id}`);
@@ -217,6 +222,7 @@ describe('security suite', () => {
   });
 
   it('blocks traversal, executables and HTML-as-jpg', async () => {
+    const folderId = await makeFolder('Security');
     const traversal = await h.app.inject({ url: '/files/..%2f..%2fetc%2fpasswd' });
     expect([400, 403, 404]).toContain(traversal.statusCode);
     const form = new FormData();
@@ -229,10 +235,11 @@ describe('security suite', () => {
     const response = await api('/api/upload', { method: 'POST', body: form });
     const result = (await response.json()) as { errors: Array<{ code: string }> };
     expect(result.errors[0]?.code).toBe('UNSUPPORTED_MEDIA');
-    await expect(upload('sample.md')).resolves.toMatchObject({ errors: [] });
+    await expect(upload(folderId, 'sample.md')).resolves.toMatchObject({ errors: [] });
   });
 
   it('stores taste.md as inert text and sets CSP on HTML', async () => {
+    const folderId = await makeFolder('Markdown');
     const content = '# Taste: test\n<script>alert(1)</script>';
     await jsonApi(`/api/folders/${folderId}/taste`, {
       method: 'PUT',
@@ -243,6 +250,9 @@ describe('security suite', () => {
     expect(stored.content).toBe(content);
     const page = await api('/');
     expect(page.headers.get('content-security-policy')).toContain("default-src 'self'");
+    // Consume the body: an unconsumed undici response keeps the connection open
+    // and makes app.close() hang in afterEach.
+    await page.text();
   });
 
   it('rejects zip-slip restore entries', async () => {

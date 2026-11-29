@@ -66,6 +66,7 @@ export function OnboardingScreen() {
   const [chosen, setChosen] = useState<string[]>([]);
   const [custom, setCustom] = useState('');
   const [files, setFiles] = useState<File[]>([]);
+  const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploaded, setUploaded] = useState(0);
   const [client, setClient] = useState('OpenCode');
@@ -226,7 +227,7 @@ export function OnboardingScreen() {
               </div>
               <div className="relative min-w-0">
                 <p className="mono-label mb-1 text-accent">Step {step + 1} of 4</p>
-                <h1 className="font-mono text-xl font-bold leading-7 text-text md:text-2xl">
+                <h1 tabIndex={-1} className="font-mono text-xl font-bold leading-7 text-text outline-none md:text-2xl">
                   {[
                     'Choose your storage location',
                     'Name your first categories',
@@ -346,14 +347,29 @@ export function OnboardingScreen() {
                   <div>
                     <motion.label
                       variants={floatUp}
-                      className="flex cursor-pointer flex-col items-center gap-3 rounded-[var(--radius-card)] border-2 border-dashed border-border bg-bg/60 px-6 py-10 text-center transition-colors hover:border-accent focus-within:border-accent"
+                      onDragOver={(event) => {
+                        event.preventDefault();
+                        setDragging(true);
+                      }}
+                      onDragLeave={() => setDragging(false)}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        setDragging(false);
+                        const dropped = Array.from(event.dataTransfer.files ?? []);
+                        if (dropped.length > 0) setFiles((current) => [...current, ...dropped]);
+                      }}
+                      className={`flex cursor-pointer flex-col items-center gap-3 rounded-[var(--radius-card)] border-2 border-dashed bg-bg/60 px-6 py-10 text-center transition-colors focus-within:border-accent ${
+                        dragging ? 'border-accent bg-accent/5' : 'border-border hover:border-accent'
+                      }`}
                     >
                       <input
                         type="file"
                         multiple
                         aria-label="Choose reference files"
                         className="sr-only"
-                        onChange={(event) => setFiles(Array.from(event.target.files ?? []))}
+                        onChange={(event) =>
+                          setFiles((current) => [...current, ...Array.from(event.target.files ?? [])])
+                        }
                       />
                       <motion.span
                         className="flex h-14 w-14 items-center justify-center rounded-full bg-accent/10 text-accent"

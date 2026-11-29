@@ -32,15 +32,29 @@ const MIME: Record<string, string> = {
 
 // Same path from src/server/static.ts (tsx) and dist/server/static.js (built).
 const DIST = fileURLToPath(new URL('../../web/dist/', import.meta.url));
+// Dashboard: same-origin only. No external image/font/API hosts — the app is
+// local-first and must work fully offline (SECURITY.md §1).
 const CSP = [
   "default-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://raw.githubusercontent.com",
+  "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  "connect-src 'self' https://registry.npmjs.org",
+  "connect-src 'self'",
   "script-src 'self'",
   "media-src 'self' blob:",
   "worker-src 'self' blob:",
+].join('; ');
+
+// Files are subresources: this CSP applies if one is opened as a top-level
+// document, not to the dashboard page that embeds it. `sandbox` blocks scripts
+// in any served document; media still plays via media-src. Inline SVG is
+// additionally forced to `attachment` below because SVG can carry scripts.
+const FILE_CSP = [
+  "default-src 'none'",
+  "img-src 'self' data:",
+  "media-src 'self'",
+  "style-src 'unsafe-inline'",
+  'sandbox',
 ].join('; ');
 
 async function serveBuilt(filePath: string, reply: import('fastify').FastifyReply): Promise<unknown> {
@@ -97,7 +111,9 @@ export function registerStatic(app: FastifyInstance, ctx: CoreContext): void {
     if (!stat?.isFile()) throw new AppError('NOT_FOUND', 404, 'File not found.');
     reply.header('Content-Type', mediaMime);
     reply.header('X-Content-Type-Options', 'nosniff');
-    reply.header('Content-Disposition', 'inline');
+    reply.header('Content-Security-Policy', FILE_CSP);
+    // SVG can execute script when rendered inline; never serve it inline.
+    reply.header('Content-Disposition', ext === '.svg' ? 'attachment' : 'inline');
     reply.header('Accept-Ranges', 'bytes');
     // Analysis artefacts are regenerated on retry — never cache them forever.
     if (file.includes('.analysis'))

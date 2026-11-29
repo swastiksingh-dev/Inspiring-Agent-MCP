@@ -10,6 +10,7 @@ import { MetadataPanel } from '../components/MetadataPanel.js';
 import { Preview } from '../components/Preview.js';
 import { UsagePanel } from '../components/UsagePanel.js';
 import { Button } from '../components/ui/Button.js';
+import { focusRing } from '../components/ui/Input.js';
 import { SoundStrip } from '../components/SoundStrip.js';
 import { CardSkeletonGrid } from '../components/ui/Skeleton.js';
 import { ErrorState } from '../components/ui/ErrorState.js';
@@ -45,7 +46,7 @@ export function ItemDetailScreen() {
       >
         <ArrowLeft size={15} /> Back
       </button>
-      <h1 className="mb-6 truncate font-mono text-2xl font-bold text-text">{detail.title}</h1>
+      <h1 tabIndex={-1} className="mb-6 truncate font-mono text-2xl font-bold text-text outline-none">{detail.title}</h1>
 
       <div className="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_420px]">
         <div className="min-w-0">
@@ -144,12 +145,12 @@ function CommentsPanel({
           aria-label="New comment"
           placeholder="What do you notice? What do you like?"
           onChange={(event) => setText(event.target.value)}
-          className="min-h-[44px] flex-1 rounded-control border border-border bg-bg p-2 text-[13px] text-text placeholder:text-muted focus:border-accent focus:outline-none"
+          className={`min-h-[44px] flex-1 rounded-control border border-border bg-bg p-2 text-[13px] text-text placeholder:text-muted ${focusRing}`}
         />
         <Button size="sm" variant="secondary" loading={saving} disabled={!text.trim()} onClick={() => void submit()}>Add note</Button>
       </div>
       <label className="mt-2 flex items-center gap-2 text-[12px] text-muted">
-        <input type="checkbox" checked={pin} onChange={(event) => setPin(event.target.checked)} className="h-3.5 w-3.5 accent-[var(--color-accent)]" />
+        <input type="checkbox" checked={pin} onChange={(event) => setPin(event.target.checked)} className={`h-3.5 w-3.5 accent-[var(--color-accent)] ${focusRing}`} />
         Pin to current video moment
       </label>
     </section>

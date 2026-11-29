@@ -46,9 +46,11 @@ const TEXTS: TextAsset[] = [
 ];
 
 export function listTexts(query = ''): TextAsset[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return TEXTS;
-  return TEXTS.filter((entry) =>
-    `${entry.title} ${entry.mood} ${entry.text} ${entry.usage}`.toLowerCase().includes(needle),
-  );
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return TEXTS;
+  // Same AND-of-terms rule as listFonts: "quiet human" must match both words.
+  return TEXTS.filter((entry) => {
+    const haystack = `${entry.id} ${entry.title} ${entry.mood} ${entry.text} ${entry.usage}`.toLowerCase();
+    return terms.every((term) => haystack.includes(term));
+  });
 }

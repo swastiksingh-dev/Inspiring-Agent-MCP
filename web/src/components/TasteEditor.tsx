@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, type Folder } from '../api/client.js';
 import { keys, useBreadcrumbs, useSaveTaste, useTaste } from '../api/hooks.js';
 import { Markdown } from './Markdown.js';
+import { focusRing } from './ui/Input.js';
 import { Tabs, TabPanel } from './ui/Tabs.js';
 
 export function TasteEditor({ folder }: { folder: Folder }) {
@@ -62,7 +63,7 @@ export function TasteEditor({ folder }: { folder: Folder }) {
             value={draft}
             onChange={(event) => scheduleSave(event.target.value)}
             spellCheck={false}
-            className="h-full min-h-[360px] w-full resize-y rounded-[var(--radius-control)] border border-border bg-bg p-3 font-mono text-[13px] leading-6 text-text focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+            className={`h-full min-h-[360px] w-full resize-y rounded-[var(--radius-control)] border border-border bg-bg p-3 font-mono text-[13px] leading-6 text-text ${focusRing}`}
           />
         </TabPanel>
         <TabPanel value="preview" className="min-h-0 flex-1 overflow-y-auto">

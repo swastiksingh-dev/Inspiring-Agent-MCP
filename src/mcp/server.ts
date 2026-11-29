@@ -5,6 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   CallToolRequestSchema,
@@ -18,6 +19,7 @@ import {
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import type { CoreContext } from '../types.js';
+import { PACKAGE_VERSION } from '../config.js';
 import { HANDSHAKE_INSTRUCTIONS } from './agent.js';
 import { registerPrompts } from './prompts.js';
 import { registerResources } from './resources.js';
@@ -25,9 +27,44 @@ import { registerTools } from './tools.js';
 
 export const MCP_URL = 'http://127.0.0.1:4747/mcp';
 
+/**
+ * Fixed host allowlist for the Streamable HTTP transport. Never derive this
+ * from the request's own Host header — that defeats DNS-rebinding protection.
+ * Bare loopback entries are for the internal stdio bridge, which connects to
+ * the fixed MCP_URL above.
+ */
+export const MCP_ALLOWED_HOSTS: readonly string[] = [
+  '127.0.0.1:4747',
+  'localhost:4747',
+  '[::1]:4747',
+  '127.0.0.1',
+  'localhost',
+  '[::1]',
+];
+
+/**
+ * Single source of truth for the /mcp transport options (stateless v1).
+ * `extraPort` exists only for the ephemeral-port integration harness; the
+ * production allowlist stays fixed at 4747.
+ */
+export function createMcpHttpTransport(extraPort?: number): StreamableHTTPServerTransport {
+  const hosts = new Set<string>(MCP_ALLOWED_HOSTS);
+  if (extraPort && extraPort !== 4747) {
+    for (const base of ['127.0.0.1', 'localhost', '[::1]']) {
+      hosts.add(`${base}:${extraPort}`);
+    }
+  }
+  return new StreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    allowedHosts: [...hosts],
+    allowedOrigins: [],
+    enableDnsRebindingProtection: true,
+  });
+}
+
 export function createMcpServer(ctx: CoreContext, agentName: string): McpServer {
   const server = new McpServer(
-    { name: 'inspiring-agent', version: '1.0.0' },
+    { name: 'inspiring-agent', version: PACKAGE_VERSION },
     { instructions: HANDSHAKE_INSTRUCTIONS },
   );
   registerTools(server, { ctx, agentName });
@@ -42,7 +79,10 @@ async function isServerRunning(): Promise<boolean> {
     const response = await fetch('http://127.0.0.1:4747/api/health', {
       signal: AbortSignal.timeout(1500),
     });
-    return response.ok;
+    if (!response.ok) return false;
+    // Another process could answer on 4747. Only our own health payload counts.
+    const body = (await response.json()) as { ok?: boolean; version?: string };
+    return body.ok === true && typeof body.version === 'string';
   } catch {
     return false;
   }
@@ -66,7 +106,7 @@ async function startBackgroundServer(): Promise<void> {
     // No inherited pipes: the child must survive the agent's terminal closing.
     stdio: 'ignore',
     windowsHide: true,
-    env: { ...process.env, INSPIRING_AGENT_FROM_BRIDGE: '1' },
+    env: { ...process.env },
   });
   child.unref();
   const deadline = Date.now() + 15_000;
@@ -83,18 +123,18 @@ async function startBackgroundServer(): Promise<void> {
 export async function runStdioBridge(): Promise<void> {
   if (!(await isServerRunning())) await startBackgroundServer();
 
-  const client = new Client({ name: 'inspiring-agent-stdio-bridge', version: '1.0.0' });
+  const client = new Client({ name: 'inspiring-agent-stdio-bridge', version: PACKAGE_VERSION });
   await client.connect(new StreamableHTTPClientTransport(new URL(MCP_URL)));
 
   const server = new Server(
-    { name: 'inspiring-agent', version: '1.0.0' },
+    { name: 'inspiring-agent', version: PACKAGE_VERSION },
     { instructions: HANDSHAKE_INSTRUCTIONS, capabilities: client.getServerCapabilities() ?? {} },
   );
   server.setRequestHandler(PingRequestSchema, async () => ({}));
   server.setRequestHandler(InitializeRequestSchema, async (request) => ({
     protocolVersion: request.params.protocolVersion,
     capabilities: client.getServerCapabilities() ?? {},
-    serverInfo: { name: 'inspiring-agent', version: '1.0.0' },
+    serverInfo: { name: 'inspiring-agent', version: PACKAGE_VERSION },
     instructions: HANDSHAKE_INSTRUCTIONS,
   }));
   server.setRequestHandler(ListToolsRequestSchema, async () => client.listTools());

@@ -58,6 +58,7 @@ function sendFile(
 export function UploadDropzone() {
   const open = useUiStore((state) => state.uploadOpen);
   const folderId = useUiStore((state) => state.uploadFolderId);
+  const linkHint = useUiStore((state) => state.uploadLinkHint);
   const setOpen = useUiStore((state) => state.setUploadOpen);
   const pushToast = useUiStore((state) => state.pushToast);
   const qc = useQueryClient();
@@ -69,13 +70,19 @@ export function UploadDropzone() {
   const [linkUrl, setLinkUrl] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [meta, setMeta] = useState<Meta>({ title: '', description: '', whyILike: '', tags: '', rating: null });
-  const [, setProgress] = useState<Record<string, number>>({});
+  // Keyed by "<name>#<index>" so duplicate filenames get independent progress bars.
+  const [progress, setProgress] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     if (open) setDestination(folderId ?? folders.data?.folders[0]?.id ?? null);
   }, [open, folderId, folders.data?.folders]);
+
+  // A failed link download can hand its URL straight to the manual upload form.
+  useEffect(() => {
+    if (open && linkHint) setLinkUrl(linkHint);
+  }, [open, linkHint]);
 
   useEffect(() => {
     const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files');
@@ -115,10 +122,11 @@ export function UploadDropzone() {
     }
     setBusy(true);
     let uploaded = 0;
-    for (const file of files) {
+    for (const [index, file] of files.entries()) {
+      const key = `${file.name}#${index}`;
       try {
         const result = await sendFile(file, destination, meta, (percent) =>
-          setProgress((current) => ({ ...current, [file.name]: percent })),
+          setProgress((current) => ({ ...current, [key]: percent })),
         );
         uploaded += result.items.length;
         for (const error of result.errors)
@@ -155,7 +163,10 @@ export function UploadDropzone() {
         open={open}
         onOpenChange={(value) => {
           setOpen(value);
-          if (!value) setFiles([]);
+          if (!value) {
+            setFiles([]);
+            setProgress({});
+          }
         }}
         title="Upload references"
         description="Images, videos, GIFs, PDFs and notes. Analysis starts automatically."
@@ -267,22 +278,40 @@ export function UploadDropzone() {
 
         {files.length > 0 ? (
           <div className="mt-4 space-y-2" role="list" aria-label="Selected files">
-            {files.map((file, index) => (
-              <div key={`${file.name}-${index}`} className="rounded-control border border-border bg-bg px-3 py-2">
-                <div className="flex items-center justify-between gap-2 text-[13px]">
-                  <span className="truncate text-text">{file.name}</span>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${file.name}`}
-                    disabled={busy}
-                    onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}
-                    className="text-muted hover:text-danger"
-                  >
-                    <X size={14} />
-                  </button>
+            {files.map((file, index) => {
+              const percent = progress[`${file.name}#${index}`];
+              return (
+                <div key={`${file.name}-${index}`} className="rounded-control border border-border bg-bg px-3 py-2">
+                  <div className="flex items-center justify-between gap-2 text-[13px]">
+                    <span className="truncate text-text">{file.name}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${file.name}`}
+                      disabled={busy}
+                      onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}
+                      className="text-muted hover:text-danger"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                  {percent !== undefined ? (
+                    <div
+                      className="mt-2"
+                      role="progressbar"
+                      aria-label={`Upload progress for ${file.name}`}
+                      aria-valuenow={percent}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                    >
+                      <div className="h-1.5 overflow-hidden rounded-full bg-border">
+                        <div className="h-full rounded-full bg-accent transition-[width] duration-150" style={{ width: `${percent}%` }} />
+                      </div>
+                      <p className="mt-1 text-right font-mono text-[10px] text-muted">{percent}%</p>
+                    </div>
+                  ) : null}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         ) : null}
 

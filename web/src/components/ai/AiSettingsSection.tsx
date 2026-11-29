@@ -2,7 +2,7 @@ import { Check, KeyRound, ListFilter, Sparkles, Wifi } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { aiApi, type AiSettings } from '../../api/ai.js';
 import { Button } from '../ui/Button.js';
-import { Field, Input } from '../ui/Input.js';
+import { Field, focusRing, Input } from '../ui/Input.js';
 import { useUiStore } from '../../store.js';
 
 /** Connection form. The key is write-only: it is never read back from the server. */
@@ -121,7 +121,7 @@ export function AiSettingsSection() {
             value={protocol}
             onChange={(event) => setProtocol(event.target.value as 'openai' | 'anthropic')}
             aria-label="API format"
-            className="h-10 w-full rounded-control border border-border bg-bg px-3 text-[13px] text-text"
+            className={`h-10 w-full rounded-control border border-border bg-bg px-3 text-[13px] text-text ${focusRing}`}
           >
             <option value="openai">OpenAI-compatible</option>
             <option value="anthropic">Anthropic Messages</option>
@@ -178,11 +178,11 @@ export function AiSettingsSection() {
 
       <div className="mt-4 flex flex-wrap items-center gap-6">
         <label className="flex items-center gap-2 text-[13px] text-text">
-          <input type="checkbox" checked={supportsImages} onChange={(event) => setSupportsImages(event.target.checked)} className="h-4 w-4 accent-[var(--color-accent)]" />
+          <input type="checkbox" checked={supportsImages} onChange={(event) => setSupportsImages(event.target.checked)} className={`h-4 w-4 accent-[var(--color-accent)] ${focusRing}`} />
           This model can see images
         </label>
         <label className="flex items-center gap-2 text-[13px] text-text">
-          <input type="checkbox" checked={allowPrivate} onChange={(event) => setAllowPrivate(event.target.checked)} className="h-4 w-4 accent-[var(--color-accent)]" />
+          <input type="checkbox" checked={allowPrivate} onChange={(event) => setAllowPrivate(event.target.checked)} className={`h-4 w-4 accent-[var(--color-accent)] ${focusRing}`} />
           Allow a private/local endpoint
         </label>
         <Field label="Timeout (ms)">
@@ -197,7 +197,7 @@ export function AiSettingsSection() {
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-6">
         <label className="flex items-center gap-2 text-[13px] text-text">
-          <input type="checkbox" checked={autoCompact} onChange={(event) => setAutoCompact(event.target.checked)} className="h-4 w-4 accent-[var(--color-accent)]" />
+          <input type="checkbox" checked={autoCompact} onChange={(event) => setAutoCompact(event.target.checked)} className={`h-4 w-4 accent-[var(--color-accent)] ${focusRing}`} />
           Auto-compact long chats
         </label>
         <span className="font-mono text-[11px] text-muted">Shortcut: Ctrl/Cmd + Shift + A opens the assistant</span>

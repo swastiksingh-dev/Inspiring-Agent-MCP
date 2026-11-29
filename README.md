@@ -1,86 +1,72 @@
 <div align="center">
 
-<img src="web/public/assets/github-banner.png" alt="Inspiring Agent MCP — a local taste library for AI agents" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/brand/banner-light.svg">
+  <!-- npmjs ignores <picture>/<source> and renders this <img> directly. -->
+  <img src="assets/brand/banner-dark.svg" alt="Inspiring Agent MCP — a local-first taste library for AI agents" width="100%">
+</picture>
 
 # INSPIRING AGENT MCP
 
 ### Give your AI agent taste.
 
+![npm version](https://img.shields.io/npm/v/inspiring-agent-mcp)
 ![license](https://img.shields.io/badge/license-MIT-3E6FB0)
-![runtime](https://img.shields.io/badge/Node-20%2B-5FBF8F)
 ![tools](https://img.shields.io/badge/29-MCP%20tools-E8805F)
-![privacy](https://img.shields.io/badge/local--first-8A8A8A)
-![platforms](https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-3E6FB0)
+![privacy](https://img.shields.io/badge/local--first-no%20telemetry-8A8A8A)
 
-**29 MCP tools · 3 resources · 1 prompt · HTTP + stdio · no telemetry**
-
-</div>
-
----
-
-> **Agents don't have taste. You do.**
->
-> Inspiring Agent MCP gives your agent a durable memory of the references you love, the folders you put them in, and the reasons you care — so its work starts from *your* eye instead of everyone else's.
-
----
-
-## The idea
-
-| Without a taste library | With Inspiring Agent MCP |
-| :--- | :--- |
-| Paste the same links into every session | One local library, always available |
-| Agents guess at your style | `taste.md` inherited root → parent → child |
-| Free models can't see your references | Contact sheets, key frames and text notes |
-| Sound is described with vague words | Measured sound reports and a sound map |
-| Agent output is generic | Agent output starts from your references |
-| Agent saves go nowhere you can review | Saves land in the Inbox for approval |
-
-Everything lives in one folder you can open in Finder or Explorer. The SQLite file is only a rebuildable index — the files and `item.json` sidecars are the real library.
-
----
-
-## At a glance
-
-<div align="center">
-
-```
-┌──────────────┐   ┌──────────────┐   ┌──────────────┐
-│  references  │   │   taste.md   │   │    agent     │
-│ images/video │──▶│  inherited   │──▶│  reads first │
-│ links/notes  │   │  root→child  │   │  then creates│
-└──────────────┘   └──────────────┘   └──────────────┘
-        ▲                                    │
-        └────────── Inbox approval ◀──────────┘
-```
+**Local-first · no account · no telemetry · no startup call · HTTP + stdio**
 
 </div>
 
-| **29** | **17** | **3** | **1** | **0** |
-| :---: | :---: | :---: | :---: | :---: |
-| MCP tools | editing skills | MCP resources | starter prompt | accounts / telemetry |
+---
+
+## 1. Before / after
+
+Agents don't have taste. You do. Inspiring Agent MCP gives an agent a durable memory of the references you love, the folders you put them in, and *why* they matter — so its work starts from your eye.
+
+The frame pass is a good example. Here is the **same 1:12 reference film**, read before and after the coverage-balanced key-frame change:
+
+| | Before | After |
+| :--- | :--- | :--- |
+| Key-frame span | 11 frames, all from **0:06–0:13** | 11 frames spread **0:03.6–1:03.0** |
+| Labels | tiny, hard to read | `#NN m:ss.s CUT\|BEAT\|CHECK` |
+| Context | no overview | header + coverage timeline + legend |
+| Other moments | re-run analysis to see them | `atSec` and `startSec`/`endSec` compose a sheet from cached frames |
+| Fit check | eyeball the draft | measured `cutGrid` + `check_my_edit` as a hard gate |
+
+The numbers above are the measured before/after on one real reference item (the Anthropic IPO launch), used here as an illustrative story — not a benchmark or a promise about other films. Nothing is regenerated on read: analysis artefacts are cached once, and `npm run rebuild:sheets -- --all` is the explicit way to refresh existing caches.
+
+![Item detail with key frames and sound map](web/public/assets/screenshots/03-item.png)
 
 ---
 
-## Quick start
+## 2. 60-second quickstart
 
 ```bash
 npx inspiring-agent-mcp
-# dashboard   → http://localhost:4747
+# dashboard    → http://localhost:4747
 # MCP endpoint → http://127.0.0.1:4747/mcp
 ```
 
-The first run walks you through four steps: choose where the library lives, name your categories, add one reference, and copy your agent's connect snippet. Everything can be changed later in Settings.
+1. Open `http://localhost:4747`. First run walks you through choosing a library folder, naming categories, adding one reference and copying a connect snippet.
+2. Connect your agent with one of the snippets below (or point it at the HTTP endpoint).
+3. In a new chat, say **"Use my taste profile"** — the agent loads the `use_my_taste` prompt, which tells it to read taste first and follow the director loop.
 
-![The library home](web/public/assets/screenshots/01-home.png)
+Prefer an agent that only speaks stdio? `npx inspiring-agent-mcp --stdio` starts the shared server if it isn't already running, then proxies stdio to it. There is still only **one** server: it owns the library, and every bridge and agent connects to it.
+
+![Library home](web/public/assets/screenshots/01-home.png)
 
 ---
 
-## Connect your agent
+## 3. Connect your agent
+
+Config formats are verified only where stated. Anything marked "needs verification" is deliberately not printed as a guess — see `docs/clients.md` and the client's own documentation. This follows research note U-01.
 
 <details open>
-<summary><b>OpenCode 2.x — auto-starts the server</b></summary>
+<summary><b>OpenCode 2.x — verified</b></summary>
 
-Add to `opencode.json` in the project root or `~/.config/opencode/`:
+Verified on OpenCode 2.3.2: MCP servers live under `mcp.servers`, and `type` is required. Local entry (auto-starts the server):
 
 ```json
 {
@@ -95,12 +81,7 @@ Add to `opencode.json` in the project root or `~/.config/opencode/`:
 }
 ```
 
-Check it with `opencode mcp list`. Running from this repository before publishing? Use `["node", "node_modules/tsx/dist/cli.mjs", "src/cli.ts", "--stdio"]` — on Windows, spawning `npx` directly can fail.
-
-</details>
-
-<details>
-<summary><b>Already running the server? Use remote HTTP</b></summary>
+If the server is already running, use remote HTTP instead:
 
 ```json
 {
@@ -115,221 +96,205 @@ Check it with `opencode mcp list`. Running from this repository before publishin
 }
 ```
 
-Prefer `127.0.0.1` over `localhost`: some systems resolve `localhost` to IPv6 first while the server binds IPv4 only.
+Use `127.0.0.1`, not `localhost`: some machines resolve `localhost` to IPv6 first while the server binds IPv4 only. Check registration with `opencode mcp list`. On Windows, running from this repository before publishing, spawning `npx` directly can fail — use `["node", "node_modules/tsx/dist/cli.mjs", "src/cli.ts", "--stdio"]`.
 
 </details>
 
 <details>
-<summary><b>Claude Code</b></summary>
+<summary><b>Claude Code — config format needs verification</b></summary>
 
-```bash
-claude mcp add --transport http inspiring-agent http://127.0.0.1:4747/mcp
-# or stdio:
-claude mcp add inspiring-agent -- npx -y inspiring-agent-mcp --stdio
-```
+The Claude Code MCP config shape was not verified in this pass (U-01). See `docs/clients.md` for the current snippet and confirm it against Anthropic's documentation before pasting it. The endpoint itself is the same for every client: `http://127.0.0.1:4747/mcp` (Streamable HTTP).
 
 </details>
 
 <details>
-<summary><b>Cursor</b></summary>
+<summary><b>Claude Desktop — config format needs verification</b></summary>
 
-```json
-{
-  "mcpServers": {
-    "inspiring-agent": { "url": "http://127.0.0.1:4747/mcp" }
-  }
-}
-```
+Claude Desktop is a stdio-only client, so it uses the bridge (`npx -y inspiring-agent-mcp --stdio`). The exact JSON envelope and key names were not verified here (U-01); see `docs/clients.md` and the client's docs. Do not use a snippet from an older tutorial without checking it.
 
 </details>
 
-The handshake tells the agent to call `get_taste_profile` first, then `get_folder`, then `get_item`, and to log usage when it uses a reference.
+<details>
+<summary><b>Cursor — config format needs verification</b></summary>
+
+Cursor's MCP config shape was not verified in this pass (U-01). See `docs/clients.md`; the endpoint to connect is `http://127.0.0.1:4747/mcp`.
+
+</details>
+
+<details>
+<summary><b>Windsurf — config format needs verification</b></summary>
+
+Windsurf's MCP config shape was not verified in this pass (U-01). See `docs/clients.md`; the endpoint to connect is `http://127.0.0.1:4747/mcp`.
+
+</details>
+
+Whichever client you use, the handshake tells the agent to call `get_taste_profile` first, then `get_folder`, then `get_item`, and to log usage when it uses a reference.
 
 ---
 
-## How to organise
+## 4. taste.md and inheritance
 
-Folders on disk mirror categories in the UI. Every folder has a `taste.md`, and the server merges root → parent → child taste when an agent reads a folder.
+Folders on disk mirror categories in the dashboard. **Every** folder, including the root, has a `taste.md`. When an agent reads a folder, the server merges the chain **root → parent → child**, labelled per level, so global rules and category-specific rules arrive together.
+
+Copy this into any `taste.md` (these are the exact four headings):
 
 ```md
-# Taste: Launch Videos
+# Taste: {{folder name}}
 
 ## What I like here
-- Fast cuts, oversized type, clean transitions
-- Ends on a single logo, no credits crawl
+-
 
 ## What I dislike
-- Slow intros, stock music, generic gradients
+-
+
+## Rules for the agent
+-
 
 ## Keywords
-launch, saas, kinetic, restraint
 ```
 
-A short **why I like it** on each item matters more than a long description — many free models cannot see images, so your words are the fallback. Sidecar `item.json` files keep the metadata portable.
+A short **why I like it** on each item matters more than a long description — many free models cannot see images, so your words are the fallback. `item.json` sidecars keep metadata portable and readable in Finder or Explorer.
+
+![Taste cascade: root → parent → child](docs/img/taste-cascade.svg)
 
 ![Folder view with the taste editor](web/public/assets/screenshots/02-folder.png)
 
 ---
 
-## Sound design, properly
+## 5. The six-step director loop
 
-Video analysis measures loudness, silences, estimated beat, sound-change moments and dominant colours with local media tools — no AI model and no cloud service. Results are cached as `audio.json` and a clickable `sound-map.jpg`.
+The `use_my_taste` prompt gives agents this sequence. **Before step 1, ask the user which feeling they want** — calm and prestigious, punchy and urgent, warm and human, or mysterious. Measurements cannot tell you what a person feels.
 
-- `get_item_audio` returns a short report by default. `detail: "full"` adds the beat grid and timeline.
-- The plain-language **reuse plan** tells the agent how the reference *feels*: quiet open, pulse arriving, warmer middle, silence before the final line, quiet finish.
-- `get_item_audio({ itemId, compareWith: "library/Drafts/my-draft.mp4" })` measures a draft against your reference and returns a fix list in plain words.
-- Sound measurements cannot tell you what a person feels, so the Skill tab has a **feeling picker**. Choose calm, punchy, warm or mysterious; it becomes a skill the agent reads before editing.
+1. **`get_taste_profile`** → global taste and the folder tree with counts.
+2. **`get_folder`** → the matching category, its inherited taste chain and item summaries.
+3. **`get_item_image` / `get_item_audio`** → contact sheet, key frames and sound map for vision models; frame times and the plain-language sound report for text-only models.
+4. **`get_edit_plan` + `get_motion` + skills** → a short human-readable plan, tested transitions tied to sound events, and craft guides (`edit-workflow`, `sound-design`, GSAP, Three.js, shaders, assets and rights). Fetch licensed footage, sound, fonts and copy with `get_assets` / `get_audio_assets` before drawing anything in code.
+5. **Draft** from real footage and tested blocks, using only media the user supplied or that was fetched with attribution. No AI-generated video clips, no gradient/neon/spinning-logo clichés, cuts on the measured beat, quiet ending.
+6. **`check_my_edit`** → the final gate. `passed` means `blockers` is empty; informational notes belong in `passedChecks` or warnings. Fix the top blockers and re-check. Only then render, and report what you could not verify.
 
-BPM is always labelled an estimate. Older videos need **Retry analysis** to generate their sound report.
+Sound is measured locally, never guessed: `get_item_audio` reports loudness, silences, an estimated beat and a plain-language reuse plan; `compareWith` measures a draft and returns differences in words. BPM is always labelled an estimate. The in-app AI panel is optional and opt-in — the library works fully without it, and nothing is sent when the app opens.
 
-![Item detail with key frames and sound map](web/public/assets/screenshots/03-item.png)
-
----
-
-## Skills and free assets
-
-The **Skill** tab holds the craft guides your agent reads before it builds: style, motion and type, sound, texture and grade, quality checks, the full Editor agent, GSAP 3, Three.js and shader/VFX guides. You can also write your own skills — they are plain `.md` files in the library, so they are portable and included in backups.
-
-`get_assets` finds free, licensed material without an account or API key:
-
-| Kind | Source | What you get |
-| :--- | :--- | :--- |
-| `image` | Openverse | Creative-Commons images with licence and credit |
-| `audio` | Openverse | Free music and sound effects with licence and credit |
-| `font` | Bundled locally | Curated licensed fonts with mood tags and real files |
-| `text` | Bundled locally | Tested copy patterns for titles, labels and endings |
-
-The agent prefers these assets and tested blocks over drawing visuals in code — hand-drawn gradients and shapes rarely look good. When a licence asks for credit, the agent must include it.
-
-![The Skill tab with editing guides](web/public/assets/screenshots/06-skill.png)
+![Skill tab with editing guides](web/public/assets/screenshots/06-skill.png)
 
 ---
 
-## In-app AI assistant
+## 6. MCP reference
 
-A sparkle button in the top bar opens a chat side panel that reads your library through the same core functions as the MCP tools. It is **opt-in**: nothing is sent when the app opens, and nothing leaves the machine until you send a message.
+**29 tools · 3 resources · 1 prompt.** Stateless Streamable HTTP at `/mcp`, plus a stdio bridge. Lists are paginated (default 20, max 100). There are no agent rename/delete tools, and errors suggest the next step.
 
-- **Settings → AI connection**: OpenAI-compatible or Anthropic Messages endpoint, model and key. The key is encrypted with your Windows account, masked in the UI, and excluded from backups.
-- It sees folders, taste, metadata, sound reports, colours, contact sheets and key frames.
-- Multiple-choice questions collect your intent before it drafts anything.
-- Edits and tags appear as a preview with Apply / Discard. New notes land in the Inbox.
-- It cannot delete, approve, rename folders, change settings or run programs.
-
-The library works fully without AI; it is never required for uploads, search or MCP.
-
----
-
-## The central story
-
-1. Create `Launch Videos / SaaS` and write its `taste.md`.
-2. Upload a video, or paste a YouTube / X / Pinterest link — it downloads locally and waits in your Inbox.
-3. Approve it and add one line about why it works.
-4. Tell your agent: *"Use my launch video references and make a new launch video for my app."*
-5. Watch the Activity feed as the agent reads the profile, folder, sound report and items.
-6. Approve anything it saves back; mark the outcome good in usage history.
-
-![Inbox review queue](web/public/assets/screenshots/04-inbox.png)
-
----
-
-## Features
-
-| | |
-| :--- | :--- |
-| **Dashboard** | Library grid, folder tree, breadcrumbs, live Activity feed, command palette (<kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd>), <kbd>/</kbd> search, Inbox <kbd>A</kbd>/<kbd>D</kbd>/<kbd>J</kbd>/<kbd>K</kbd> |
-| **Upload & links** | Drag-and-drop multi-file upload, per-file progress, local analysis, link downloads with pixel progress |
-| **Item detail** | Video player with key-frame strip, scene timeline, sound map, image zoom, safe Markdown notes, colours, usage history |
-| **Taste editor** | Autosaving `taste.md` with live preview and inherited-taste chain |
-| **Skill tab** | Bundled guides, your own skills, a feeling picker and free asset search |
-| **Moodboards** | Board canvas with drag-in references and per-item notes |
-| **Backup & recovery** | One-click zip, restore, rescan, trash, folder/board export |
-| **Motion** | ASCII hero, mascot idle/hop, staggered cards, shared-element transitions — all respect reduced motion |
-
-![Moodboards](web/public/assets/screenshots/05-moodboards.png)
-
----
-
-## MCP tools
-
-**Read and discover**
+### Library & Taste
 
 | Tool | Purpose |
 | :--- | :--- |
 | `get_taste_profile` | Root taste + folder overview. **Call this first.** |
 | `list_folders` | Folder tree, optionally from a path, with depth. |
 | `get_folder` | Folder details + inherited taste + item summaries. |
-| `list_items` | Items in a folder with filters and sorting. |
-| `search_items` | Full-text search plus filters. |
-| `get_item` | Full metadata, frames, contact sheet, absolute paths, usage stats. |
-| `get_item_image` | Thumbnail / contact sheet / frame / sound map image block. |
-| `get_item_audio` | Plain-language sound report, reuse plan and draft comparison. |
-| `get_moodboard` | Whole board with item details. |
-| `list_moodboards` | Board names and counts. |
+| `list_items` | Items in a folder with type/tag/rating filters. |
+| `search_items` | Full-text search over titles, notes, tags and folder names. |
+| `get_item` | Full metadata, frames, `cutGrid`, `motionCurve`, paths and usage stats. |
+| `get_moodboard` | A whole board with item details. |
+| `list_moodboards` | Board names and item counts. |
 | `get_random_inspiration` | N random approved references to break a rut. |
 
-**Skills, assets and planning**
+### Visual Storyboarding
 
 | Tool | Purpose |
 | :--- | :--- |
-| `list_skills` | Available editing guides, bundled and yours. |
+| `get_item_image` | Thumbnail, contact sheet, frame or sound map; `atSec` and `startSec`/`endSec` windows from cached frames. |
+
+### Sound Engine
+
+| Tool | Purpose |
+| :--- | :--- |
+| `get_item_audio` | Sound report, reuse plan, feel narration and `compareWith` draft comparison. |
+| `sound_ready` | Check/install the optional local earshot engine. |
+| `sound_make` | Create a sound effect from a request (never generated in code). |
+| `sound_kit` | Ready-made sound kits: launch, calm, crisp, minimal. |
+| `sound_measure` | Local LUFS, peak, tempo and key measurement. |
+| `sound_timeline` | Event timeline (needs optional listening models). |
+| `sound_profile` | Build a taste profile from your own reference files. |
+| `sound_critique` | Timestamped fixes against a profile. |
+
+### Motion & Craft
+
+| Tool | Purpose |
+| :--- | :--- |
+| `get_motion` | Tested transitions tied to sound events. |
+| `list_skills` | Bundled and user craft guides. |
 | `get_skill` | Full text of one guide. |
-| `get_edit_plan` | Plain-language edit plan, feeling question and hard rules. |
-| `get_assets` | Free images, audio, fonts and copy patterns. |
-| `get_audio_assets` | Free music and sound effects. |
+| `get_edit_plan` | Plain-language plan, feeling question and hard rules. |
+| `get_assets` | Free images, fonts and copy patterns (Openverse + bundled). |
+| `get_audio_assets` | Free music and sound effects with licence and credit. |
 
-**Write — all gated**
+### Quality Gate & Inbox
 
 | Tool | Purpose |
 | :--- | :--- |
-| `save_item` | Save into the Inbox for approval. |
+| `check_my_edit` | Final plain-language pass/fail and fix list before render. |
+| `save_item` | Save a file, note or URL into the Inbox for approval. |
 | `update_item` | Edit description / tags / why-I-like-it (marked agent-written). |
 | `log_usage` | Record what a reference was used for. |
-| `create_folder` | Propose a category. |
+| `create_folder` | Propose a category (marked agent-created). |
 
-**Sound and motion:** `sound_ready`, `sound_make`, `sound_kit`, `sound_measure`, `sound_timeline`, `sound_profile`, `sound_critique`, `get_motion`, `check_my_edit`. The local earshot sound engine is optional and installs only on request; listening models are never downloaded automatically.
+**Resources:** `inspiring://taste` · `inspiring://folder/{path}/taste` · `inspiring://moodboard/{id}`
+**Prompt:** `use_my_taste`
 
-**Resources:** `inspiring://taste`, `inspiring://folder/{path}/taste`, `inspiring://moodboard/{id}` · **Prompt:** `use_my_taste`
-
-**Transport:** stateless Streamable HTTP at `/mcp` plus a stdio bridge. One background server serves many agents; lists are paginated (default 20, max 100). Agent saves land in the Inbox (auto-approve off by default), edits are marked agent-written, folders can be proposed, and there are no rename/delete tools. Errors suggest the next step.
-
----
-
-## Configuration
-
-| Setting | Default | Notes |
-| :--- | :--- | :--- |
-| Library location | `~/InspiringAgent` | Pick a folder in onboarding or Settings. Override with `INSPIRING_AGENT_HOME` or `--home` |
-| Port | `4747` | Fixed. A busy port produces a clear error — never silently changed |
-| Upload limit | 2048 MB | Editable in Settings |
-| Auto-approve agent saves | off | Editable in Settings, with a folder picker |
-| Link downloads | on | Toggle in Settings |
-| Hide agent badge | off | Toggle in Settings |
-| Theme / reduced motion | dark / off | Editable in Settings |
-| AI connection | off | Endpoint, model, encrypted key, image support and timeout |
+![Inbox review queue](web/public/assets/screenshots/04-inbox.png)
 
 ---
 
-## Privacy and security
+## 7. Privacy and security
 
-Everything stays on your machine. The server binds to `127.0.0.1` only, validates Host/Origin headers against DNS rebinding, confines every file path to the library, sanitises names, blocks executables, and sends no telemetry. The only outbound requests are the link downloads you trigger, the optional update check, and the AI endpoint when you send a chat message.
+Local-first means the files are yours and nothing happens in the background.
 
-**Link downloads** are for personal reference use only — respect platform terms and copyright. If a site changes, update the downloader in Settings or upload the file directly.
+| Property | What actually happens |
+| :--- | :--- |
+| Network | Server binds `127.0.0.1` on fixed port `4747`; Host/Origin checks guard against DNS rebinding. |
+| Storage | Plain files on disk plus `item.json` sidecars — open them in Finder or Explorer. |
+| Index | `index.db` is only a rebuildable SQLite index; deleting it loses nothing. |
+| Agent writes | `save_item` lands in the Inbox for human approval; auto-approve is off by default. |
+| Deletes | Trash first. Permanent delete is a separate, explicit action. |
+| Telemetry | No account, no analytics, no startup call, no background update check. |
+
+**Outbound calls do exist, and all are user-triggered:** Openverse asset searches, yt-dlp link downloads, and requests to a configured AI endpoint when you send a chat message. That is why the wording is *local-first*, not "100% local". Paths are confined to the library, names are sanitised, executables are blocked, and files are never executed.
+
+**Link downloads** are for personal reference use only. Respect each platform's terms and the copyright of the material; you are responsible for what you download. If a site changes, update the downloader in Settings or upload the file directly instead.
 
 ---
 
-## Troubleshooting
+## 8. FAQ
 
 <details>
 <summary><b>Port 4747 is busy</b></summary>
 
-Stop the other process (`netstat -ano | findstr :4747` on Windows, `lsof -i :4747` on macOS/Linux). The port is deliberately fixed so agents always know where to connect.
+The port is deliberately fixed so agents always know where to connect; the server fails clearly rather than switching. Stop the other process (`netstat -ano | findstr :4747` on Windows, `lsof -i :4747` on macOS/Linux) and retry.
 
 </details>
 
 <details>
-<summary><b>An agent can't connect</b></summary>
+<summary><b>The index looks wrong, or index.db was deleted</b></summary>
 
-Run `opencode mcp list` and confirm `http://127.0.0.1:4747/mcp`. Check that the server is running. Prefer the local stdio entry so the CLI starts it for you.
+Settings → **Rescan library** rebuilds `index.db` from files and sidecars. Originals and `taste.md` files are never changed.
+
+</details>
+
+<details>
+<summary><b>Key frames / contact sheets look old</b></summary>
+
+They are cached artefacts. Refresh every existing video explicitly with:
+
+```bash
+npm run rebuild:sheets -- --all
+```
+
+Use `--item <id>` for one item. Only the `.analysis/` cache is replaced — originals and sidecars are untouched.
+
+</details>
+
+<details>
+<summary><b>Listening / sound-make tools report they are unavailable</b></summary>
+
+The earshot engine is **optional** and lives under `<home>/tools/earshot-venv`. It is installed only when you call `sound_ready({ install: true })`; listening models (~1.1 GB) are never downloaded automatically. Deterministic measurement and `sound_kit` work without it.
 
 </details>
 
@@ -343,23 +308,18 @@ Open the item and choose **Retry analysis**. Videos with no audio track get an h
 <details>
 <summary><b>A download failed</b></summary>
 
-Update the downloader in Settings and retry. Direct media URLs and Pinterest/X metadata usually work even when the downloader cannot be fetched. Re-paste a YouTube link — newer downloads combine separate video and audio streams into one AAC-sound file.
-
-</details>
-
-<details>
-<summary><b>The index looks wrong</b></summary>
-
-Settings → **Rescan library** rebuilds `index.db` from files and sidecars. Files are never changed.
+Update the downloader in Settings and retry, or upload the file directly. Direct media URLs usually work even when the downloader cannot be fetched.
 
 </details>
 
 ---
 
-## Contributing and roadmap
+## 9. Contributing and roadmap
 
-Issues and pull requests are welcome. Keep changes small, run lint, typecheck and tests, and describe what you actually verified. Future work, deliberately not in v1: semantic search, bring-your-own-model descriptions, shareable taste packs, a browser extension and a tray app.
+Issues and pull requests are welcome. Keep changes small, run lint, typecheck and tests, and describe what you *actually* verified. Behaviour changes should update the specs in the same change.
 
-## License
+Deliberately **not** in v1 (future work): built-in AI descriptions, semantic/embedding search, shareable taste packs, a browser extension and a tray app.
+
+## 10. License
 
 MIT — see [LICENSE](LICENSE).

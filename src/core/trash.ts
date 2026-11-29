@@ -5,8 +5,12 @@ import {
   deleteFolderRow,
   deleteItemRow,
   getFolderById,
+  getFolderByPathInsensitive,
   getItemById,
   listItems,
+  rebuildFts,
+  rewriteFolderPaths,
+  rewriteItemPaths,
   updateFolderRow,
   updateItemRow,
 } from '../db/repos.js';
@@ -137,31 +141,78 @@ export async function trashFolder(ctx: CoreContext, id: string): Promise<void> {
   ctx.events.emit('folder.changed', { id, path: folder.path });
 }
 
+/**
+ * Find a free sibling when the original path was taken while the folder was in
+ * the trash: "<name> (Restored)", then "<name> (Restored) 2", "3", …
+ * Checks the filesystem and case-insensitive DB paths (Windows/macOS).
+ */
+async function restoredSiblingPath(
+  ctx: CoreContext,
+  originalPath: string,
+): Promise<{ path: string; name: string }> {
+  const segments = originalPath.split('/');
+  const leaf = segments.pop() ?? '';
+  const parent = segments.join('/');
+  const candidates = [`${leaf} (Restored)`];
+  for (let n = 2; n < 10000; n += 1) candidates.push(`${leaf} (Restored) ${n}`);
+  for (const name of candidates) {
+    const fullPath = parent ? `${parent}/${name}` : name;
+    const onDisk = await exists(safeJoin(ctx.config.libraryDir, fullPath));
+    const row = getFolderByPathInsensitive(ctx.db, fullPath);
+    if (!onDisk && !(row && !row.trashed)) return { path: fullPath, name };
+  }
+  throw new AppError(
+    'CONFLICT',
+    409,
+    `Could not find a free restored name for '${leaf}'. Rename or remove the conflicting folder and try again.`,
+  );
+}
+
 export async function restoreFolder(ctx: CoreContext, id: string): Promise<void> {
   const found = await findMeta(ctx, 'folder', id);
   if (!found) throw new AppError('NOT_FOUND', 404, `Trashed folder '${id}' not found.`);
-  const target = safeJoin(ctx.config.libraryDir, found.meta.originalPath as string);
-  if (await exists(target)) {
-    throw new AppError('CONFLICT', 409, `A folder already exists at '${found.meta.originalPath}'.`);
+  const originalPath = found.meta.originalPath as string;
+  const occupant = getFolderByPathInsensitive(ctx.db, originalPath);
+  let targetPath = originalPath;
+  let restoredName: string | null = null;
+  if ((await exists(safeJoin(ctx.config.libraryDir, originalPath))) || (occupant && !occupant.trashed)) {
+    const sibling = await restoredSiblingPath(ctx, originalPath);
+    targetPath = sibling.path;
+    restoredName = sibling.name;
   }
+  const target = safeJoin(ctx.config.libraryDir, targetPath);
   await fs.mkdir(path.dirname(target), { recursive: true });
   const entries = await fs.readdir(found.dir);
   const folderEntry = entries.find((entry) => entry !== 'meta.json');
   if (!folderEntry) throw new AppError('INTERNAL', 500, 'Trash entry is missing its folder.');
   await fs.rename(path.join(found.dir, folderEntry), target);
+
   const affected = allFolders(ctx.db, true).filter(
     (candidate) =>
-      candidate.path === found.meta.originalPath ||
-      candidate.path.startsWith(`${found.meta.originalPath}/`),
+      candidate.path === originalPath || candidate.path.startsWith(`${originalPath}/`),
   );
   const affectedIds = new Set(affected.map((candidate) => candidate.id));
-  for (const candidate of affected) updateFolderRow(ctx.db, candidate.id, { trashed: false });
-  for (const item of listItems(ctx.db, { includeTrashed: true, limit: 100000 })) {
-    if (item.folderId && affectedIds.has(item.folderId))
-      updateItemRow(ctx.db, item.id, { trashed: false });
-  }
+  // One transaction: untrash rows, rename the colliding root, rewrite every
+  // descendant path (and the files that live under those paths), then resync FTS.
+  ctx.db.transaction(() => {
+    for (const candidate of affected) updateFolderRow(ctx.db, candidate.id, { trashed: false });
+    if (restoredName) {
+      const root = affected.find((candidate) => candidate.path === originalPath);
+      if (root) {
+        updateFolderRow(ctx.db, root.id, { name: restoredName, slug: slugify(restoredName) });
+      }
+      rewriteFolderPaths(ctx.db, originalPath, targetPath);
+      // Files moved with the directory; keep stored item/frame paths in sync.
+      rewriteItemPaths(ctx.db, `library/${originalPath}`, `library/${targetPath}`);
+      rebuildFts(ctx.db);
+    }
+    for (const item of listItems(ctx.db, { includeTrashed: true, limit: 100000 })) {
+      if (item.folderId && affectedIds.has(item.folderId))
+        updateItemRow(ctx.db, item.id, { trashed: false });
+    }
+  })();
   await removeWithRetry(found.dir, true);
-  ctx.events.emit('folder.changed', { id });
+  ctx.events.emit('folder.changed', { id, path: targetPath });
 }
 
 export async function permanentDeleteFolder(ctx: CoreContext, id: string): Promise<void> {

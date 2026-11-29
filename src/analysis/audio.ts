@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import type { AudioAnalysis, CoreContext } from '../types.js';
 import { analysisDir, toAbsolute } from '../core/items.js';
-import { atomicWriteFile, atomicWriteJson, safeJoin } from '../core/paths.js';
+import { atomicWriteFile, atomicWriteJson, readJsonFile, safeJoin } from '../core/paths.js';
 import { FFMPEG_BIN, FFPROBE_BIN, runBinary } from './ffmpeg.js';
 
 const TAG = '[audio]';
@@ -70,14 +70,28 @@ ${marks}${bars}
   return Buffer.from(svg);
 }
 
+export interface AnalyzeAudioOptions {
+  /** Default true. Set false when measuring a draft we must not modify (FR: compareSound). */
+  writeCache?: boolean;
+}
+
 /** Deterministic sound report. Never throws for missing/broken audio — returns a usable report. */
 export async function analyzeAudio(
   ctx: CoreContext,
   _itemId: string,
   relativeFilePath: string,
+  options: AnalyzeAudioOptions = {},
 ): Promise<AudioAnalysis> {
+  const writeCache = options.writeCache !== false;
   const source = toAbsolute(ctx, relativeFilePath) as string;
   const analyzedAt = new Date().toISOString();
+  const persist = async (report: AudioAnalysis): Promise<void> => {
+    if (!writeCache) return;
+    await atomicWriteJson(
+      safeJoin(ctx.config.homeDir, analysisDir(relativeFilePath), 'audio.json'),
+      report,
+    );
+  };
   const empty: AudioAnalysis = {
     hasAudio: false,
     codec: null,
@@ -109,7 +123,7 @@ export async function analyzeAudio(
     };
     const stream = json.streams?.[0];
     if (!stream) {
-      await atomicWriteJson(safeJoin(ctx.config.homeDir, analysisDir(relativeFilePath), 'audio.json'), empty);
+      await persist(empty);
       return empty;
     }
     const durationSec = num(json.format?.duration);
@@ -202,9 +216,14 @@ export async function analyzeAudio(
       warnings,
       analyzedAt,
     };
-    const outDir = safeJoin(ctx.config.homeDir, analysisDir(relativeFilePath));
-    await atomicWriteJson(safeJoin(outDir, 'audio.json'), result);
-    await atomicWriteFile(safeJoin(outDir, 'sound-map.jpg'), await sharp(svgSoundMap(result)).jpeg({ quality: 82 }).toBuffer());
+    if (writeCache) {
+      const outDir = safeJoin(ctx.config.homeDir, analysisDir(relativeFilePath));
+      await atomicWriteFile(
+        safeJoin(outDir, 'sound-map.jpg'),
+        await sharp(svgSoundMap(result)).jpeg({ quality: 82 }).toBuffer(),
+      );
+    }
+    await persist(result);
     return result;
   } catch (error) {
     if (ctx.config.logLevel === 'debug') {
@@ -215,7 +234,7 @@ export async function analyzeAudio(
       summary: 'Audio analysis could not be completed. The visual analysis is still available.',
       warnings: ['Audio analysis failed — retry this item to try again.'],
     };
-    await atomicWriteJson(safeJoin(ctx.config.homeDir, analysisDir(relativeFilePath), 'audio.json'), failed).catch(() => undefined);
+    await persist(failed).catch(() => undefined);
     return failed;
   }
 }
@@ -226,5 +245,30 @@ export function audioSummaryPath(relativeFilePath: string): string {
 
 export function soundMapPath(relativeFilePath: string): string {
   return `${relativeFilePath}.analysis/sound-map.jpg`;
+}
+
+/** Read an existing cached audio.json without writing anything. */
+export async function readAudioSummary(
+  ctx: CoreContext,
+  relativeFilePath: string,
+): Promise<AudioAnalysis | null> {
+  return readJsonFile<AudioAnalysis>(
+    safeJoin(ctx.config.homeDir, analysisDir(relativeFilePath), 'audio.json'),
+  );
+}
+
+/**
+ * Get a draft's sound report without ever overwriting its cached audio.json or sound-map.jpg.
+ * Reuses the cache when present; otherwise measures in memory only.
+ */
+export async function loadAudioForComparison(
+  ctx: CoreContext,
+  relativeFilePath: string,
+  label = 'sound-comparison',
+): Promise<AudioAnalysis> {
+  return (
+    (await readAudioSummary(ctx, relativeFilePath)) ??
+    analyzeAudio(ctx, label, relativeFilePath, { writeCache: false })
+  );
 }
 

@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { writeHomePointer } from '../config.js';
+import { PACKAGE_VERSION, writeHomePointer } from '../config.js';
+import { reopenDatabaseAtNewHome } from '../db/db.js';
 import { getFolderById, getItemById, getSettings, getUsageById, putSetting } from '../db/repos.js';
 import {
   createBackup,
@@ -29,6 +30,7 @@ import {
   listItemSummaries,
   searchItemSummaries,
   updateItem,
+  type ItemQueryFilters,
 } from '../core/items.js';
 import { homePaths, isInside, safeJoin, sanitizeFileName } from '../core/paths.js';
 import { rescanLibrary } from '../core/rescan.js';
@@ -50,6 +52,7 @@ import {
   removeItemFromBoard,
   renameBoard,
   reorderBoard,
+  setBoardItemNote,
 } from '../core/moodboards.js';
 import { getUsageHistory, setUsageOutcome } from '../core/usage.js';
 import { handleUpload } from '../ingest/upload.js';
@@ -58,14 +61,21 @@ import {
   downloaderStatus,
   updateDownloader,
 } from '../ingest/link-download.js';
-import { AppError } from '../types.js';
+import { AppError, type CoreContext } from '../types.js';
 import type { AppDeps } from './app.js';
 import { paginationSchema } from './guards.js';
 
 const idParam = z.object({ id: z.string().min(1) });
 const folderIdParam = z.object({ folderId: z.string().min(1) });
+// Query strings arrive as text; accept both real booleans (inject/tests) and
+// the strings "true"/"false"/"1"/"0" without coercing "false" into true.
+const boolQuery = z
+  .union([z.boolean(), z.string()])
+  .default(false)
+  .transform((value) => value === true || value === 'true' || value === '1');
 const listQuery = paginationSchema.extend({
   folderId: z.string().optional(),
+  includeSubfolders: boolQuery,
   type: z.enum(['video', 'image', 'gif', 'pdf', 'note', 'link']).optional(),
   tag: z.string().optional(),
   minRating: z.coerce.number().int().min(1).max(5).optional(),
@@ -73,6 +83,28 @@ const listQuery = paginationSchema.extend({
   createdBy: z.enum(['user', 'agent']).optional(),
   sort: z.enum(['newest', 'rating', 'mostUsed']).optional(),
 });
+
+/** Translate the REST query into Agent 5's core/repo filter shape. */
+function buildItemFilters(ctx: CoreContext, query: z.infer<typeof listQuery>): ItemQueryFilters {
+  const filters: ItemQueryFilters = {
+    folderId: query.folderId ?? undefined,
+    // repos.withSubfolderPath resolves folderId → folder path and drops the
+    // exact-id clause, so descendants are included (Agent 5's contract).
+    includeSubfolders: query.includeSubfolders,
+    type: query.type,
+    tag: query.tag,
+    minRating: query.minRating,
+    status: query.status,
+    createdBy: query.createdBy,
+    sort: query.sort,
+    limit: query.limit,
+    offset: query.offset,
+  };
+  if (query.includeSubfolders && query.folderId && !getFolderById(ctx.db, query.folderId)) {
+    throw new AppError('NOT_FOUND', 404, `Folder '${query.folderId}' not found.`);
+  }
+  return filters;
+}
 
 function wrap<T>(rows: T[], total: number, limit: number, offset: number) {
   return { items: rows, total, limit, offset };
@@ -83,7 +115,7 @@ export function registerRoutes(app: FastifyInstance, deps: AppDeps): void {
 
   app.get('/api/health', async () => ({
     ok: true,
-    version: '1.0.0',
+    version: PACKAGE_VERSION,
     homeDir: ctx.config.homeDir,
     port: ctx.config.port,
   }));
@@ -201,6 +233,9 @@ export function registerRoutes(app: FastifyInstance, deps: AppDeps): void {
         await fs.cp(source, safeJoin(target, dir), { recursive: true, force: true });
       }
     }
+    // Persist the new location in the index before copying it so the moved DB
+    // already carries the setting.
+    putSetting(ctx.db, 'library_location', target);
     // Flush WAL so the copied index file is complete and consistent.
     ctx.db.pragma('wal_checkpoint(TRUNCATE)');
     await fs.copyFile(path.join(ctx.config.homeDir, 'index.db'), safeJoin(target, 'index.db'));
@@ -209,12 +244,18 @@ export function registerRoutes(app: FastifyInstance, deps: AppDeps): void {
       await fs.copyFile(mirror, safeJoin(target, 'settings.json'));
     }
 
-    putSetting(ctx.db, 'library_location', target);
     // Remember the choice outside the library so the next start uses it too.
     writeHomePointer(target);
     // Switch the running process as well — new uploads and downloads land in
     // the chosen location immediately, without a restart.
     Object.assign(ctx.config, homePaths(target));
+    // Re-point the live SQLite connection at the moved index.db. Without this,
+    // writes would keep landing in the orphaned old DB until restart.
+    // Agent 5's helper checkpoints/closes the old handle and returns the new one.
+    const reopened = reopenDatabaseAtNewHome(ctx.db, target);
+    ctx.db = reopened;
+    deps.db = reopened;
+    putSetting(ctx.db, 'library_location', target);
     return { ok: true, newPath: target };
   });
 
@@ -260,6 +301,8 @@ export function registerRoutes(app: FastifyInstance, deps: AppDeps): void {
     const { newParentId } = z.object({ newParentId: z.string().nullable() }).parse(request.body);
     return moveFolder(ctx, id, newParentId);
   });
+  // Trash-first (REST_API_SPEC.md §3): this never hard-deletes the folder or
+  // its items. Restore and permanent delete live under /api/trash only.
   app.delete('/api/folders/:id', async (request, reply) => {
     const { id } = idParam.parse(request.params);
     await trashFolder(ctx, id);
@@ -282,17 +325,7 @@ export function registerRoutes(app: FastifyInstance, deps: AppDeps): void {
 
   app.get('/api/items', async (request) => {
     const query = listQuery.parse(request.query);
-    const { items, total } = listItemSummaries(ctx, {
-      folderId: query.folderId ?? undefined,
-      type: query.type,
-      tag: query.tag,
-      minRating: query.minRating,
-      status: query.status,
-      createdBy: query.createdBy,
-      sort: query.sort,
-      limit: query.limit,
-      offset: query.offset,
-    });
+    const { items, total } = listItemSummaries(ctx, buildItemFilters(ctx, query));
     return wrap(items, total, query.limit, query.offset);
   });
   app.get('/api/items/:id', async (request) =>
@@ -318,6 +351,8 @@ export function registerRoutes(app: FastifyInstance, deps: AppDeps): void {
       .parse(request.body);
     return reply.code(201).send(await addComment(ctx, id, body.text, 'user', body.timestampSec ?? null));
   });
+  // Trash-first: every user-facing delete is soft. Permanent deletion exists
+  // ONLY at DELETE /api/trash/:kind/:id with explicit confirmation in the UI.
   app.delete('/api/items/:id', async (request, reply) => {
     await trashItem(ctx, idParam.parse(request.params).id);
     return reply.code(204).send();
@@ -328,21 +363,19 @@ export function registerRoutes(app: FastifyInstance, deps: AppDeps): void {
     try {
       return await queue.retry(id);
     } catch (error) {
-      throw new AppError('CONFLICT', 409, error instanceof Error ? error.message : 'Retry failed.');
+      if (error instanceof AppError) throw error;
+      const message = error instanceof Error ? error.message : '';
+      if (/already running/i.test(message)) throw new AppError('CONFLICT', 409, message);
+      if (/no analysis job/i.test(message)) throw new AppError('NOT_FOUND', 404, message);
+      deps.logger.error({ err: error, itemId: id }, 'retry-analysis failed');
+      throw new AppError('INTERNAL', 500, 'Could not retry analysis. Try again in a moment.');
     }
   });
   app.get('/api/search', async (request) => {
     const query = listQuery.extend({ q: z.string().default('') }).parse(request.query);
-    const filters = {
-      folderId: query.folderId ?? undefined,
-      type: query.type,
-      tag: query.tag,
-      minRating: query.minRating,
+    const filters: ItemQueryFilters = {
+      ...buildItemFilters(ctx, query),
       status: query.status ?? 'approved',
-      createdBy: query.createdBy,
-      sort: query.sort,
-      limit: query.limit,
-      offset: query.offset,
     };
     const result = query.q.trim()
       ? searchItemSummaries(ctx, query.q, filters)
@@ -431,6 +464,11 @@ export function registerRoutes(app: FastifyInstance, deps: AppDeps): void {
       .parse(request.body);
     addItemToBoard(ctx, id, body.itemId, body.note);
     return reply.code(201).send({ ok: true });
+  });
+  app.patch('/api/moodboards/:id/items/:itemId', async (request) => {
+    const { id, itemId } = z.object({ id: z.string(), itemId: z.string() }).parse(request.params);
+    const { note } = z.object({ note: z.string().max(4000) }).parse(request.body);
+    return setBoardItemNote(ctx, id, itemId, note);
   });
   app.delete('/api/moodboards/:id/items/:itemId', async (request, reply) => {
     const { id, itemId } = z.object({ id: z.string(), itemId: z.string() }).parse(request.params);

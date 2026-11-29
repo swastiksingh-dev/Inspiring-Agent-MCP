@@ -392,6 +392,10 @@ export function getItemFilePathAndType(
 
 export interface ItemFilters {
   folderId?: string | null;
+  /** Exact display path filter; pairs with `includeSubfolders`. */
+  folderPath?: string;
+  /** Match the folder and all of its descendants (root → leaf). */
+  includeSubfolders?: boolean;
   folderPathPrefix?: string;
   type?: ItemType;
   tag?: string;
@@ -405,6 +409,28 @@ export interface ItemFilters {
   ids?: string[];
 }
 
+/**
+ * When `includeSubfolders` is set with a folderId, resolve its display path and
+ * drop the exact-id clause so descendants are not filtered out again.
+ */
+function withSubfolderPath(db: Database, filters: ItemFilters): ItemFilters {
+  if (
+    !filters.includeSubfolders ||
+    filters.folderPath !== undefined ||
+    filters.folderId === undefined ||
+    filters.folderId === null
+  ) {
+    return filters;
+  }
+  const row = db.prepare('SELECT path FROM folders WHERE id = ?').get(filters.folderId) as
+    | { path: string }
+    | undefined;
+  if (!row) return filters;
+  const resolved: ItemFilters = { ...filters, folderPath: row.path };
+  delete resolved.folderId;
+  return resolved;
+}
+
 function itemWhere(filters: ItemFilters): { sql: string; params: unknown[] } {
   const clauses: string[] = [];
   const params: unknown[] = [];
@@ -412,6 +438,16 @@ function itemWhere(filters: ItemFilters): { sql: string; params: unknown[] } {
   if (filters.folderId !== undefined) {
     clauses.push('i.folder_id IS ?');
     params.push(filters.folderId ?? null);
+  }
+  if (filters.folderPath !== undefined) {
+    if (filters.includeSubfolders) {
+      // Parameterised on both sides: no user text is concatenated into SQL.
+      clauses.push("(f.path = ? OR f.path LIKE ? || '/%')");
+      params.push(filters.folderPath, filters.folderPath);
+    } else {
+      clauses.push('f.path = ?');
+      params.push(filters.folderPath);
+    }
   }
   if (filters.folderPathPrefix !== undefined) {
     clauses.push('(f.path = ? OR f.path LIKE ?)');
@@ -462,7 +498,7 @@ function itemOrder(sort: ItemFilters['sort']): string {
 }
 
 export function listItems(db: Database, filters: ItemFilters = {}): Item[] {
-  const where = itemWhere(filters);
+  const where = itemWhere(withSubfolderPath(db, filters));
   const sql =
     `${ITEM_SELECT} LEFT JOIN (SELECT item_id, COUNT(*) AS usage_count FROM usage_log GROUP BY item_id) uc ON uc.item_id = i.id` +
     `${where.sql}${itemOrder(filters.sort)} LIMIT ? OFFSET ?`;
@@ -473,7 +509,7 @@ export function listItems(db: Database, filters: ItemFilters = {}): Item[] {
 }
 
 export function countItems(db: Database, filters: ItemFilters = {}): number {
-  const where = itemWhere(filters);
+  const where = itemWhere(withSubfolderPath(db, filters));
   const row = db
     .prepare(
       `SELECT COUNT(*) AS total FROM items i LEFT JOIN folders f ON f.id = i.folder_id${where.sql}`,
@@ -484,7 +520,7 @@ export function countItems(db: Database, filters: ItemFilters = {}): number {
 
 /** FTS MATCH with sanitised query plus optional filters (DATA_MODEL.md §2). */
 export function searchItems(db: Database, match: string, filters: ItemFilters = {}): Item[] {
-  const where = itemWhere(filters);
+  const where = itemWhere(withSubfolderPath(db, filters));
   const clauses = where.sql ? [where.sql.slice(' WHERE '.length)] : [];
   // FTS5 MATCH requires the real table name — an alias (`fts`) is rejected by
   // SQLite with "no such column: fts", which silently pushed every search into
@@ -686,6 +722,21 @@ export function boardItemExists(db: Database, boardId: string, itemId: string): 
   );
 }
 
+/** Update a single item's note on a board; returns false when it is not on it. */
+export function updateMoodboardItemNote(
+  db: Database,
+  boardId: string,
+  itemId: string,
+  note: string,
+): boolean {
+  const result = db
+    .prepare(
+      'UPDATE moodboard_items SET note = ? WHERE moodboard_id = ? AND item_id = ?',
+    )
+    .run(note, boardId, itemId);
+  return result.changes > 0;
+}
+
 export function reorderBoardItems(db: Database, boardId: string, itemIds: string[]): void {
   const update = db.prepare(
     'UPDATE moodboard_items SET sort_order = ? WHERE moodboard_id = ? AND item_id = ?',
@@ -865,6 +916,12 @@ export function updateJob(
 export function resetRunningJobs(db: Database): void {
   db.prepare(
     "UPDATE analysis_jobs SET status = 'pending', updated_at = datetime('now') WHERE status = 'running'",
+  ).run();
+}
+
+export function resetRunningItemAnalysis(db: Database): void {
+  db.prepare(
+    "UPDATE items SET analysis_status = 'pending', updated_at = datetime('now') WHERE analysis_status = 'running'",
   ).run();
 }
 

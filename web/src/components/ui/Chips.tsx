@@ -41,50 +41,40 @@ export function Chip({
   onClick?: () => void;
   active?: boolean;
 }) {
-  const content = (
-    <>
-      {children}
-      {onRemove ? (
-        <span
-          role="button"
-          tabIndex={0}
-          aria-label="Remove tag"
-          onClick={(event) => {
-            event.stopPropagation();
-            onRemove();
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' || event.key === ' ') {
-              event.preventDefault();
-              onRemove();
-            }
-          }}
-          className="rounded-full p-0.5 hover:bg-raised"
-        >
-          <X size={11} />
-        </span>
-      ) : null}
-    </>
-  );
+  // The label and the remove control are sibling buttons inside a plain span —
+  // never a button nested in a button (or a fake role=button inside a button).
+  const shell = 'inline-flex items-center gap-1 rounded-chip border px-2.5 py-1 font-mono text-[12px] transition-colors';
+  const tone = active
+    ? 'border-accent bg-accent/10 text-accent'
+    : 'border-border bg-surface text-muted hover:text-text';
+  const removeButton = onRemove ? (
+    <button
+      type="button"
+      aria-label="Remove tag"
+      onClick={(event) => {
+        event.stopPropagation();
+        onRemove();
+      }}
+      className="rounded-full p-0.5 hover:bg-raised"
+    >
+      <X size={11} />
+    </button>
+  ) : null;
+
   if (onClick) {
     return (
-      <button
-        type="button"
-        onClick={onClick}
-        aria-pressed={active}
-        className={`inline-flex items-center gap-1 rounded-chip border px-2.5 py-1 font-mono text-[12px] transition-colors ${
-          active
-            ? 'border-accent bg-accent/10 text-accent'
-            : 'border-border bg-surface text-muted hover:text-text'
-        }`}
-      >
-        {content}
-      </button>
+      <span className={`${shell} ${tone}`}>
+        <button type="button" onClick={onClick} aria-pressed={active} className="min-w-0">
+          {children}
+        </button>
+        {removeButton}
+      </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-chip border border-border bg-surface px-2.5 py-1 font-mono text-[12px] text-muted">
-      {content}
+    <span className={`${shell} border-border bg-surface text-muted`}>
+      <span className="min-w-0">{children}</span>
+      {removeButton}
     </span>
   );
 }

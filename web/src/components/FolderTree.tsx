@@ -9,13 +9,13 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { Folder } from '../api/client.js';
+import { api, type Folder } from '../api/client.js';
 import {
   useCreateFolder,
-  useDeleteFolderPermanently,
   useFolders,
   useMoveFolder,
   usePatchFolder,
+  useTrashWithUndo,
 } from '../api/hooks.js';
 import { useUiStore } from '../store.js';
 import { ConfirmDialog } from './ui/ConfirmDialog.js';
@@ -26,7 +26,7 @@ export function FolderTree({ activeId }: { activeId?: string }) {
   const create = useCreateFolder();
   const patch = usePatchFolder();
   const move = useMoveFolder();
-  const remove = useDeleteFolderPermanently();
+  const trashWithUndo = useTrashWithUndo();
   const pushToast = useUiStore((state) => state.pushToast);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [creatingUnder, setCreatingUnder] = useState<string | null | undefined>(undefined);
@@ -308,12 +308,19 @@ export function FolderTree({ activeId }: { activeId?: string }) {
       <ConfirmDialog
         open={Boolean(deletingId)}
         onOpenChange={(open) => !open && setDeletingId(null)}
-        title="Delete this folder permanently?"
-        description="The folder, all its files and metadata are removed from disk. This cannot be undone."
-        confirmLabel="Delete permanently"
+        title="Move this folder to Trash?"
+        description="The folder and its references move to Trash — nothing is deleted yet. Undo from the toast or restore it in Settings."
+        confirmLabel="Move to Trash"
         danger
         onConfirm={async () => {
-          if (deletingId) await remove.mutateAsync(deletingId);
+          if (!deletingId) return;
+          const folder = folders.find((candidate) => candidate.id === deletingId);
+          await trashWithUndo({
+            kind: 'folder',
+            id: deletingId,
+            label: folder?.name ?? 'folder',
+            remove: () => api.deleteFolder(deletingId),
+          });
         }}
       />
     </div>

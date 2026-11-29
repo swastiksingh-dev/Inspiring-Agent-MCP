@@ -1,8 +1,8 @@
 import { Check, Clipboard, RefreshCw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { ItemDetail, ItemType } from '../api/client.js';
-import { useDeleteItemPermanently, usePatchItem, useRetryAnalysis } from '../api/hooks.js';
+import { api, type ItemDetail, type ItemType } from '../api/client.js';
+import { usePatchItem, useRetryAnalysis, useTrashWithUndo } from '../api/hooks.js';
 import { Badge, Chip } from './ui/Chips.js';
 import { Button } from './ui/Button.js';
 import { ConfirmDialog } from './ui/ConfirmDialog.js';
@@ -17,7 +17,7 @@ const TYPE_LABEL: Record<ItemType, string> = {
 export function MetadataPanel({ item }: { item: ItemDetail }) {
   const patch = usePatchItem();
   const retry = useRetryAnalysis();
-  const remove = useDeleteItemPermanently();
+  const trashWithUndo = useTrashWithUndo();
   const navigate = useNavigate();
   const pushToast = useUiStore((state) => state.pushToast);
   const [title, setTitle] = useState(item.title);
@@ -152,13 +152,18 @@ export function MetadataPanel({ item }: { item: ItemDetail }) {
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
-        title="Delete this reference permanently?"
-        description="The file, its metadata and analysis are removed from disk. This cannot be undone."
-        confirmLabel="Delete permanently"
+        title="Move this reference to Trash?"
+        description="The reference is moved to Trash, not deleted. You can undo this from the toast or restore it in Settings."
+        confirmLabel="Move to Trash"
         danger
         onConfirm={async () => {
-          await remove.mutateAsync(item.id);
-          navigate('/');
+          await trashWithUndo({
+            kind: 'item',
+            id: item.id,
+            label: item.title,
+            remove: () => api.deleteItem(item.id),
+            after: () => navigate('/'),
+          });
         }}
       />
     </div>

@@ -21,6 +21,7 @@ import {
 import { saveAgentItem } from '../core/inbox.js';
 import {
   getItemDetail,
+  itemNotFound,
   listItemSummaries,
   readAnalysis,
   searchItemSummaries,
@@ -32,9 +33,24 @@ import { logFetch, logPurpose } from '../core/usage.js';
 import { readTasteFile } from '../core/taste.js';
 import { AppError, type AudioAnalysis, type CoreContext } from '../types.js';
 import { audioSummaryPath, soundMapPath } from '../analysis/audio.js';
-import { buildContactSheet, formatTimestamp } from '../analysis/contact-sheet.js';
+import {
+  buildContactSheet,
+  formatTimestamp,
+  selectWindowFrames,
+} from '../analysis/contact-sheet.js';
 import { readJsonFile, safeJoin } from '../core/paths.js';
-import { compareSound, feelInfo, resolveDraftPath, reusePlan } from '../analysis/sound-report.js';
+import {
+  assessEditFit,
+  compareSound,
+  feelInfo,
+  readCutGrid,
+  resolveDraftPath,
+  reusePlan,
+  type CutGridPoint,
+  type EditFitAssessment,
+  type FitScorecard,
+  type SoundComparison,
+} from '../analysis/sound-report.js';
 import { listSkills, skillText } from '../skills/index.js';
 import { EDIT_PLAN } from '../skills/plan.js';
 import { searchAssets, type AssetKind } from '../assets/openverse.js';
@@ -42,13 +58,16 @@ import {
   buildSoundProfile,
   critiqueSound,
   earshotStatus,
-  installEarshot,
+  getListeningCapability,
+  installAuthorization,
   makeKit,
   makeSound,
   measureSound,
+  soundInstallInstructions,
   soundTimeline,
 } from '../sound/earshot.js';
 import { getMotion, MOTION_EVENTS } from '../sound/motion.js';
+import { readVisualDna, type VisualDna } from '../core/taste.js';
 
 export interface ToolDeps {
   ctx: CoreContext;
@@ -70,6 +89,63 @@ function fail(error: unknown) {
       ? error.message
       : 'Something went wrong. Try again.';
   return { content: [{ type: 'text' as const, text: message }], isError: true as const };
+}
+
+/** Informational notes must never become blockers (frozen contract). */
+const INFORMATIONAL_NOTE = /no large difference|close to the reference|keep it|already matches/i;
+
+/** Fallback only: Agent 3's assessEditFit is the authoritative scorecard. */
+function scorecardFromComparison(comparison: SoundComparison): FitScorecard {
+  const blockers: string[] = [];
+  const warnings: string[] = [];
+  const passedChecks: string[] = [];
+  if (!comparison.draftHasAudio) {
+    blockers.push('The draft has no audio track. Add licensed music before rendering.');
+  }
+  for (const line of comparison.differences) {
+    if (/no audio track/i.test(line)) continue;
+    if (INFORMATIONAL_NOTE.test(line)) {
+      passedChecks.push(line);
+    } else if (
+      /does not feel like|far from|clipping|almost continuously loud|fewer sound changes|goes quiet before the end/i.test(
+        line,
+      )
+    ) {
+      blockers.push(line);
+    } else {
+      warnings.push(line);
+    }
+  }
+  return {
+    score: Math.max(0, 100 - blockers.length * 25 - warnings.length * 5),
+    passed: blockers.length === 0,
+    blockers,
+    warnings,
+    passedChecks,
+  };
+}
+
+/** Compact visual context for image calls; no extra analysis is ever run. */
+function describeVisualContext(
+  visualDna: VisualDna | null,
+  analysis: Record<string, unknown> | null,
+  cutGrid: CutGridPoint[] | null,
+): string | null {
+  const parts: string[] = [];
+  if (analysis && Array.isArray(analysis.motionCurve) && analysis.motionCurve.length) {
+    parts.push(`motionCurve: ${analysis.motionCurve.length} measured stretches`);
+  }
+  const roles = analysis?.colorRoles ?? analysis?.colorTokens;
+  if (roles && typeof roles === 'object') {
+    parts.push(`colorRoles: ${JSON.stringify(roles)}`);
+  }
+  if (cutGrid?.length) {
+    parts.push(`cutGrid: ${cutGrid.length} measured cut points (BPM estimated)`);
+  }
+  if (visualDna?.palette?.length) {
+    parts.push(`palette: ${JSON.stringify(visualDna.palette)}`);
+  }
+  return parts.length ? `Visual context — ${parts.join('; ')}.` : null;
 }
 
 function withAbsoluteSummary(
@@ -95,12 +171,13 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Get taste profile',
       description:
-        "Call this FIRST, before any other tool. Returns the global taste profile (root taste.md) and the full folder tree with item counts. Use it to understand the user's taste and library structure before searching or creating anything.",
+        "Call this FIRST, before any other tool. Use it to understand the user's taste and library structure before searching or creating anything: returns the global taste profile (root taste.md), the full folder tree with item counts, and the visual DNA cache (palette roles and edit rules).",
       inputSchema: {},
     },
     async () => {
       try {
         const taste = await readTasteFile(path.join(ctx.config.libraryDir, 'taste.md'));
+        const visualDna = await readVisualDna(ctx);
         const folders = allFolders(ctx.db).map((folder) => ({
           path: folder.path,
           name: folder.name,
@@ -110,6 +187,8 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         return ok({
           taste,
           folders,
+          visualDna,
+          palette: visualDna?.palette ?? null,
           totals: { folders: folders.length, items: countItems(ctx.db, {}) },
         });
       } catch (error) {
@@ -123,7 +202,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'List folders',
       description:
-        'List folders in the library, optionally from a parent path and to a depth. Use it to browse categories before calling get_folder or list_items.',
+        'Use this to browse the library structure before calling get_folder or list_items. Lists folders from an optional parent path down to the requested depth.',
       inputSchema: {
         parentPath: z.string().default(''),
         depth: z.number().int().min(1).max(10).default(1),
@@ -144,7 +223,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Get folder',
       description:
-        "Get one folder's details, its inherited taste.md chain (root → parent → this folder, each labelled), item summaries, and subfolders. Use it after get_taste_profile when the task matches a category.",
+        "Use this after get_taste_profile when the task matches a category: returns one folder's inherited taste.md chain (root → parent → child, each labelled), item summaries and subfolders.",
       inputSchema: { path: z.string() },
     },
     async ({ path: folderPath }) => {
@@ -162,7 +241,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'List items',
       description:
-        'List items in one folder with optional type/tag/rating filters. Use it to see what references exist in a category. Defaults to approved items only.',
+        'Use it to see what references exist in a category. Lists one folder with optional type/tag/rating filters, paginated with total and hasMore. Defaults to approved items only.',
       inputSchema: {
         folderPath: z.string().default(''),
         type: itemType.optional(),
@@ -201,7 +280,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Search items',
       description:
-        'Full-text search across titles, descriptions, why-I-like notes, tags, and folder names. Use it when you know what you are looking for but not where it lives.',
+        'Use it when you know what you are looking for but not where it lives. Full-text search across titles, descriptions, why-I-like notes, tags and folder names; paginated with total and hasMore.',
       inputSchema: {
         query: z.string().min(1),
         type: itemType.optional(),
@@ -240,14 +319,27 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Get item',
       description:
-        'Get full details for one reference: metadata, notes, absolute file path, key-frame paths, contact-sheet path, scene timestamps, and usage stats. Use it before using a reference in creative work. Calling this logs usage.',
+        'Use it before using a reference in creative work: returns metadata, notes, absolute file path, key frames, contact sheet, sound map, the measured motionCurve/cutGrid and visualDna palette, plus usage stats. Calling this logs usage.',
       inputSchema: { itemId: z.string().min(1) },
     },
     async ({ itemId }) => {
       try {
+        const item = getItemById(ctx.db, itemId);
+        if (!item) throw itemNotFound(itemId);
+        const analysis = await readAnalysis(ctx, item);
         const detail = await getItemDetail(ctx, itemId);
+        const visualDna = await readVisualDna(ctx);
+        const cutGrid = await readCutGrid(ctx, analysis ?? item.filePath);
         logFetch(ctx, itemId, agentName);
-        return ok(detail);
+        return ok({
+          ...detail,
+          motionCurve: analysis?.motionCurve ?? [],
+          motionPeaks: analysis?.motionPeaks ?? [],
+          colorRoles: analysis?.colorRoles ?? analysis?.colorTokens ?? null,
+          cutGrid,
+          visualDna,
+          palette: visualDna.palette,
+        });
       } catch (error) {
         return fail(error);
       }
@@ -259,7 +351,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Get item image',
       description:
-        'Return a thumbnail, contact sheet, key frame or sound map as an image for vision-capable models. Use it to SEE a reference; kind=soundMap shows the waveform and loudness. For a frame use frameIndex or atSec (nearest second). For a contact sheet use startSec/endSec to build a sheet from a specific time window of the cached frames. Non-vision models: use get_item text (it lists every frame with its time and reason) and get_item_audio instead.',
+        'Use this to SEE a reference (vision-capable models only): returns a thumbnail, contact sheet, key frame or sound map, plus cached visualDna/motionCurve/cutGrid notes. kind=soundMap shows the waveform; frameIndex or atSec picks a frame; startSec/endSec builds a sheet from a time window. Non-vision models: use get_item text and get_item_audio instead.',
       inputSchema: {
         itemId: z.string().min(1),
         kind: z.enum(['thumbnail', 'contactSheet', 'frame', 'soundMap']).default('thumbnail'),
@@ -273,7 +365,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     async ({ itemId, kind, frameIndex, atSec, startSec, endSec, limit: windowLimit }) => {
       try {
         const item = getItemById(ctx.db, itemId);
-        if (!item) throw new AppError('NOT_FOUND', 404, `Item '${itemId}' not found.`);
+        if (!item) throw itemNotFound(itemId);
         const frames = listFrames(ctx.db, itemId);
         const analysis = await readAnalysis(ctx, item);
         const duration = analysis?.durationSec ?? item.durationSec ?? null;
@@ -320,37 +412,40 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           }
           image = await fs.readFile(file);
         } else if (kind === 'contactSheet' && (startSec !== undefined || endSec !== undefined)) {
-          const from = startSec ?? 0;
-          const to = endSec ?? duration ?? Number.MAX_SAFE_INTEGER;
-          if (to <= from) {
-            throw new AppError('VALIDATION_ERROR', 400, 'endSec must be greater than startSec.');
-          }
-          const selected = frames
-            .filter((entry) => entry.timestampSec >= from && entry.timestampSec <= to)
-            .slice(0, windowLimit);
-          if (!selected.length) {
+          const requestedFrom = startSec ?? 0;
+          const requestedTo = endSec ?? duration ?? Number.MAX_SAFE_INTEGER;
+          if (!Number.isFinite(requestedTo) || requestedTo <= requestedFrom) {
             throw new AppError(
-              'NOT_FOUND',
-              404,
-              `No cached frames between ${formatTimestamp(from)} and ${formatTimestamp(to)}. Use get_item to see the available frame times.`,
+              'VALIDATION_ERROR',
+              400,
+              `endSec (${formatTimestamp(requestedTo)}) must be greater than startSec (${formatTimestamp(requestedFrom)}). Try a window inside the film, for example startSec:0, endSec:30.`,
             );
           }
-          const sheetFrames = await Promise.all(
-            selected.map(async (entry, index) => {
-              const file = toAbsolute(ctx, entry.filePath) as string;
-              return {
-                buffer: await fs.readFile(file),
-                time: entry.timestampSec,
-                reason:
-                  analysis?.frameReasons?.[entry.frameIndex]?.reason ??
-                  (entry.isSceneCut ? ('cut' as const) : ('checkpoint' as const)),
-                index: index + 1,
-              };
-            }),
+          // Agent 2's shared helper clamps bounds and falls back to nearest
+          // cached frames, with an explicit note baked into the sheet header.
+          const candidates = await Promise.all(
+            frames.map(async (entry, index) => ({
+              buffer: await fs.readFile(toAbsolute(ctx, entry.filePath) as string),
+              time: entry.timestampSec,
+              reason:
+                analysis?.frameReasons?.[entry.frameIndex]?.reason ??
+                (entry.isSceneCut ? ('cut' as const) : ('checkpoint' as const)),
+              index: index + 1,
+            })),
           );
-          image = await buildContactSheet(sheetFrames, { durationSec: duration ?? undefined });
+          const result = selectWindowFrames({
+            frames: candidates,
+            startSec: requestedFrom,
+            endSec: requestedTo,
+            limit: windowLimit,
+            durationSec: duration,
+          });
+          image = await buildContactSheet(result.frames, {
+            durationSec: duration ?? undefined,
+            note: result.note,
+          });
           notes.push(
-            `Custom window ${formatTimestamp(from)}–${formatTimestamp(to)}: ${selected.length} cached frames, no new analysis run.`,
+            `Custom window ${formatTimestamp(result.fromSec)}–${formatTimestamp(result.toSec)}: ${result.note}`,
           );
         } else {
           const relative = item.filePath
@@ -380,6 +475,10 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           image = await sharp(image).resize({ width: 1600, withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer();
           notes.push('Image was large; returning a smaller version.');
         }
+        const visualDna = await readVisualDna(ctx);
+        const cutGrid = await readCutGrid(ctx, analysis ?? item.filePath);
+        const contextNote = describeVisualContext(visualDna, analysis, cutGrid);
+        if (contextNote) notes.push(contextNote);
         logFetch(ctx, itemId, agentName);
         return {
           content: [
@@ -398,7 +497,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Get video sound report',
       description:
-        'Get a short, plain-language report of how a video sounds: loudness, silences, estimated beat and the moments where the sound changes. Use it before commenting on music, pacing or sound design. Call this after get_item. It also logs usage.',
+        'Use it before commenting on music, pacing or sound design, after calling get_item. Returns a short plain-language report of loudness, silences, estimated beat and sound changes; compareWith measures a draft. Calling it logs usage.',
       inputSchema: {
         itemId: z.string().min(1),
         detail: z.enum(['brief', 'full']).default('brief'),
@@ -478,7 +577,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Get moodboard',
       description:
-        'Fetch a whole moodboard (a curated set of references for a project) with item details in one call. Use it when a moodboard matches the task.',
+        'Use it when a moodboard matches the task: fetches the whole board (curated references for a project) with item details in one call.',
       inputSchema: { moodboardId: z.string().min(1) },
     },
     async ({ moodboardId }) => {
@@ -495,10 +594,16 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'List moodboards',
       description:
-        'List available moodboards with item counts. Use it to discover boards before calling get_moodboard.',
+        'Use it to discover boards before calling get_moodboard. Lists available moodboards with item counts.',
       inputSchema: {},
     },
-    async () => ok({ moodboards: getBoards(ctx) }),
+    async () => {
+      try {
+        return ok({ moodboards: getBoards(ctx) });
+      } catch (error) {
+        return fail(error);
+      }
+    },
   );
 
   server.registerTool(
@@ -506,7 +611,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Get random inspiration',
       description:
-        'Get N random approved references (optionally from a folder or tag) to break out of a rut or spark ideas. Use it when you need fresh inspiration, not a specific reference.',
+        'Use it when you need fresh inspiration, not a specific reference: returns N random approved items (optionally from a folder or tag). Bounded sampling never loads the whole library.',
       inputSchema: {
         count: z.number().int().min(1).max(20).default(5),
         folderPath: z.string().optional(),
@@ -516,21 +621,41 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     async ({ count, folderPath, tag }) => {
       try {
         const folder = folderPath ? folderFor(ctx, folderPath) : null;
-        const all = listItems(ctx.db, {
+        const filters = {
           folderId: folder?.id ?? undefined,
           tag,
-          status: 'approved',
-          limit: 100000,
-        });
-        for (let index = all.length - 1; index > 0; index -= 1) {
-          const swap = Math.floor(Math.random() * (index + 1));
-          [all[index], all[swap]] = [
-            all[swap] as (typeof all)[number],
-            all[index] as (typeof all)[number],
-          ];
+          status: 'approved' as const,
+        };
+        const total = countItems(ctx.db, filters);
+        if (!total) {
+          return ok({
+            items: [],
+            total: 0,
+            hasMore: false,
+            message: 'No approved references match. Try another folder/tag or browse with list_folders.',
+          });
+        }
+        const wanted = Math.min(count, total);
+        const selected: ReturnType<typeof listItems>[number][] = [];
+        const seen = new Set<string>();
+        // Random-offset pages keep the query bounded even for huge libraries.
+        for (let attempt = 0; attempt < wanted * 6 && selected.length < wanted; attempt += 1) {
+          const page = listItems(ctx.db, {
+            ...filters,
+            limit: Math.min(20, wanted + 4),
+            offset: Math.floor(Math.random() * total),
+          });
+          for (const row of page) {
+            if (selected.length >= wanted) break;
+            if (seen.has(row.id)) continue;
+            seen.add(row.id);
+            selected.push(row);
+          }
         }
         return ok({
-          items: all.slice(0, count).map((item) => withAbsoluteSummary(ctx, toSummaryLike(item))),
+          items: selected.map((item) => withAbsoluteSummary(ctx, toSummaryLike(item))),
+          total,
+          hasMore: false,
         });
       } catch (error) {
         return fail(error);
@@ -543,7 +668,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Save item',
       description:
-        "Save a new reference (existing file path, text note, or URL) to the library. Items go to the user's Inbox for approval by default. Use it to save good references or outputs for the user to review.",
+        "Use it to save good references or outputs for the user to review: creates a file-path, text-note or URL item. Items go to the user's Inbox for approval by default.",
       inputSchema: {
         title: z.string().min(1),
         description: z.string().optional(),
@@ -571,7 +696,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Update item',
       description:
-        "Edit an item's description, why-I-like note, or tags. Use it to write a description for a reference that lacks one. Your edit is marked agent-written until the user confirms it.",
+        "Use it to write a description, why-I-like note or tags for a reference that lacks them. Your edit is marked agent-written until the user confirms it; file paths, rating, status and folder cannot be changed.",
       inputSchema: {
         itemId: z.string().min(1),
         description: z.string().optional(),
@@ -600,7 +725,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Log usage',
       description:
-        'Record what a reference was used for. Call it after using a reference in creative work so the user can see what inspired the output.',
+        'Call it after using a reference in creative work so the user can see what inspired the output. Records what the reference was used for.',
       inputSchema: { itemId: z.string().min(1), purpose: z.string().min(1) },
     },
     async ({ itemId, purpose }) => {
@@ -617,7 +742,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Create folder',
       description:
-        'Propose a new folder (created immediately, marked agent-created, with an empty taste.md template). Use it when a reference needs a home that does not exist yet.',
+        'Use it when a reference needs a home that does not exist yet: proposes a folder (created immediately, marked agent-created, with an empty taste.md template).',
       inputSchema: {
         parentPath: z.string().default(''),
         name: z.string().min(1),
@@ -647,7 +772,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'List editing skills',
       description:
-        'List the craft guides available for video editing (style, sound, GSAP, 3D, VFX, QA, and your own). Call this before get_skill when you need guidance on how to build or finish a video.',
+        'Call this before get_skill when you need guidance on how to build or finish a video. Lists craft guides (style, sound, GSAP, 3D, VFX, QA and your own).',
       inputSchema: {},
     },
     async () => {
@@ -664,7 +789,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Get editing skill',
       description:
-        'Read one editing skill in full. Use it before writing composition code, designing sound, fetching assets or declaring a video finished. Names come from list_skills.',
+        'Use it before writing composition code, designing sound, fetching assets or declaring a video finished. Reads one guide in full; names come from list_skills.',
       inputSchema: { name: z.string().min(1) },
     },
     async ({ name }) => {
@@ -681,10 +806,24 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Get a plain-English edit plan',
       description:
-        'Get a short, human-readable plan and the hard quality rules for a video edit. Show it to the user before you start building. Use get_skill for the full craft guides.',
+        'Use this before you start building and show the plan to the user: short human-readable steps, hard quality rules and the visualDna palette/rules cache. Call get_item on a reference for its per-item motionCurve and cutGrid; use get_skill for full craft guides.',
       inputSchema: {},
     },
-    async () => ok(EDIT_PLAN),
+    async () => {
+      try {
+        const visualDna = await readVisualDna(ctx);
+        return ok({
+          ...EDIT_PLAN,
+          visualDna,
+          palette: visualDna?.palette ?? null,
+          // No item context in this tool: fetch get_item for measured curves/grids.
+          motionCurve: null,
+          cutGrid: null,
+        });
+      } catch (error) {
+        return fail(error);
+      }
+    },
   );
 
   const assetInput = {
@@ -699,7 +838,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Get free assets and fonts',
       description:
-        'Search for free assets: images/audio from Openverse, plus bundled licensed fonts and tested copy patterns. Prefer these over drawing visuals in code. Returns licence and credit text — always credit when the licence asks for it.',
+        'Use this instead of drawing visuals in code: searches free Openverse images/audio, bundled licensed fonts and tested copy patterns. Returns licence and credit text — always credit when the licence asks for it.',
       inputSchema: assetInput,
     },
     async (input) => {
@@ -716,7 +855,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Get free licensed audio',
       description:
-        'Search Openverse for free, Creative-Commons music and sound effects. Use it only after reading the reference sound with get_item_audio, and only when the user supplied no licensed audio. Returns licence and credit text.',
+        'Use it only after reading the reference sound with get_item_audio, and only when the user supplied no licensed audio. Searches Openverse for Creative-Commons music/SFX with licence and credit text.',
       inputSchema: assetInput,
     },
     async (input) => {
@@ -733,12 +872,27 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Sound engine status',
       description:
-        'Check whether the local sound engine is installed. Call this before sound_make or sound_kit. With install:true it installs the small engine locally; listening models are never downloaded automatically.',
+        'Call this before sound_make or sound_kit to check the optional local sound engine. An agent must never install software: install:true only returns human-readable instructions, it never runs pip/git or downloads models.',
       inputSchema: { install: z.boolean().default(false) },
     },
     async ({ install }) => {
       try {
-        if (install) return ok(await installEarshot(ctx));
+        // Hard gate: an MCP tool call must never install a package or run git.
+        if (install) {
+          const status = await earshotStatus(ctx);
+          const capability = await getListeningCapability(ctx);
+          const auth = installAuthorization();
+          return ok({
+            ...status,
+            ...soundInstallInstructions(ctx),
+            capabilityState: capability.capabilityState,
+            installAuthorization: {
+              authorized: auth.authorized,
+              reason: auth.reason,
+              hint: auth.hint,
+            },
+          });
+        }
         return ok(await earshotStatus(ctx));
       } catch (error) {
         return fail(error);
@@ -751,7 +905,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Make a licensed sound from words',
       description:
-        'Create a sound effect locally from a plain-language request, rendered from public-domain recordings. Use this instead of generating audio in code. Returns a file path and a short report.',
+        'Use this instead of generating audio in code: creates a sound effect locally from a plain-language request using public-domain recordings. Returns a file path and a short report.',
       inputSchema: {
         request: z.string().min(1),
         durationSec: z.number().min(0.1).max(30).optional(),
@@ -773,7 +927,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Get a launch-film sound kit',
       description:
-        'Render a set of film-sound roles (flash, impact, riser, whoosh, logo hit) with levels and cut positions measured from professional launch films. Use this to make sound fit the edit instead of choosing random tracks.',
+        'Use this to make sound fit the edit instead of choosing random tracks: renders film-sound roles (flash, impact, riser, whoosh, logo hit) with levels and cut positions measured from professional launch films.',
       inputSchema: { preset: z.enum(['launch', 'calm', 'crisp', 'minimal']).default('launch') },
     },
     async ({ preset }) => {
@@ -790,7 +944,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Measure a sound file',
       description:
-        'Measure loudness, true peak, tempo and key of a sound file in the library with no AI model. Use it before mixing and after rendering.',
+        'Use it before mixing and after rendering: measures loudness, true peak, tempo and key of a library sound file with no AI model.',
       inputSchema: { filePath: z.string().min(1) },
     },
     async ({ filePath }) => {
@@ -808,13 +962,14 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Read a video’s sound timeline',
       description:
-        'Find sound events, the beat grid and the sync between sound and picture cuts in a video in the library. Requires the optional listening models.',
+        'Use it when you need measured sound events, a beat grid and sound/picture cut sync in a library video. Requires the optional listening models; without them, use get_item_audio instead.',
       inputSchema: { filePath: z.string().min(1) },
     },
     async ({ filePath }) => {
       try {
         const relative = filePath.replace(/\\/g, '/').replace(/^\/+/, '');
-        return ok({ filePath: relative, report: await soundTimeline(ctx, relative) });
+        const result = await soundTimeline(ctx, relative);
+        return ok({ ...result, filePath: relative });
       } catch (error) {
         return fail(error);
       }
@@ -826,7 +981,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Learn the feel of your references',
       description:
-        'Build a sound profile from reference films you supply, so critiques match your taste instead of a generic scorecard. Requires the optional listening models.',
+        'Use this before sound_critique when critiques should match your taste: builds a sound profile from reference films you supply. Requires the optional listening models.',
       inputSchema: {
         files: z.array(z.string().min(1)).min(1),
         outPath: z.string().min(1),
@@ -834,14 +989,12 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     },
     async ({ files, outPath }) => {
       try {
-        return ok({
-          profile: outPath,
-          report: await buildSoundProfile(
-            ctx,
-            files.map((file) => file.replace(/\\/g, '/').replace(/^\/+/, '')),
-            outPath.replace(/\\/g, '/').replace(/^\/+/, ''),
-          ),
-        });
+        const result = await buildSoundProfile(
+          ctx,
+          files.map((file) => file.replace(/\\/g, '/').replace(/^\/+/, '')),
+          outPath.replace(/\\/g, '/').replace(/^\/+/, ''),
+        );
+        return ok({ ...result, profile: outPath });
       } catch (error) {
         return fail(error);
       }
@@ -853,7 +1006,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Critique a soundtrack',
       description:
-        'Score a video’s soundtrack against a launch-film profile and return timestamped fixes. Use a profile made from your own references when possible. Requires the optional listening models.',
+        'Use this to get timestamped fixes for a soundtrack; prefer a profile made from your own references. Scores a library video against that profile. Requires the optional listening models.',
       inputSchema: {
         filePath: z.string().min(1),
         profilePath: z.string().optional(),
@@ -862,14 +1015,12 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     async ({ filePath, profilePath }) => {
       try {
         const relative = filePath.replace(/\\/g, '/').replace(/^\/+/, '');
-        return ok({
-          filePath: relative,
-          report: await critiqueSound(
-            ctx,
-            relative,
-            profilePath?.replace(/\\/g, '/').replace(/^\/+/, ''),
-          ),
-        });
+        const result = await critiqueSound(
+          ctx,
+          relative,
+          profilePath?.replace(/\\/g, '/').replace(/^\/+/, ''),
+        );
+        return ok({ ...result, filePath: relative });
       } catch (error) {
         return fail(error);
       }
@@ -881,7 +1032,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Get a tested motion recipe',
       description:
-        'Read a copy-ready transition or VFX recipe tied to a sound event (flash, whip, slow push, match cut, light leak, 3D depth, finishing stack). Use this instead of inventing basic VFX.',
+        'Use this instead of inventing basic VFX: reads a copy-ready transition/VFX recipe tied to a sound event (flash, whip, slow push, match cut, light leak, 3D depth, finishing stack).',
       inputSchema: { event: z.string().optional() },
     },
     async ({ event }) => {
@@ -900,9 +1051,9 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
   server.registerTool(
     'check_my_edit',
     {
-      title: 'Final sound fit check',
+      title: 'Final sound and visual fit check',
       description:
-        'Compare a draft video with a reference and return a plain pass/fail with the three biggest sound fixes. Call this before rendering a final video. It uses the local analyser and needs no AI model.',
+        'Call this before rendering a final video and do not render until it passes. Compares a draft with a reference, returns a fit scorecard (score/passed/blockers/warnings/passedChecks) and a plain-language verdict. Uses the local analyser — no AI model.',
       inputSchema: {
         itemId: z.string().min(1),
         compareWith: z.string().min(1),
@@ -911,27 +1062,65 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     async ({ itemId, compareWith }) => {
       try {
         const item = getItemById(ctx.db, itemId);
-        if (!item) throw new AppError('NOT_FOUND', 404, `Item '${itemId}' not found.`);
+        if (!item) throw itemNotFound(itemId);
         if (!item.filePath || item.type !== 'video') {
-          throw new AppError('UNSUPPORTED_MEDIA', 415, 'Only uploaded videos have a sound report.');
+          throw new AppError(
+            'UNSUPPORTED_MEDIA',
+            415,
+            'Only uploaded videos have a sound report. Use search_items or list_items to find a video reference.',
+          );
         }
         const reference = await readJsonFile<AudioAnalysis>(
           safeJoin(ctx.config.homeDir, audioSummaryPath(item.filePath)),
         );
         if (!reference) {
-          throw new AppError('NOT_FOUND', 404, 'No sound report for the reference. Retry its analysis first.');
+          throw new AppError('NOT_FOUND', 404, 'No sound report for the reference. Retry its analysis first, then call again.');
         }
         const draftRelative = resolveDraftPath(ctx, compareWith);
         if (!(await fs.stat(safeJoin(ctx.config.homeDir, draftRelative)).then(() => true).catch(() => false))) {
-          throw new AppError('NOT_FOUND', 404, `Draft '${draftRelative}' not found in the library.`);
+          throw new AppError(
+            'NOT_FOUND',
+            404,
+            `Draft '${draftRelative}' not found in the library. Put it in the library first, then try again.`,
+          );
         }
-        const comparison = await compareSound(ctx, reference, draftRelative);
-        const pass = comparison.draftHasAudio && comparison.feel.energyMatch !== 'different' && comparison.feel.fixes.length === 0;
+        const analysis = await readAnalysis(ctx, item);
+        let assessment: EditFitAssessment | null = null;
+        try {
+          assessment = await assessEditFit(ctx, reference, draftRelative, {
+            cuts: analysis?.sceneTimestamps ?? [],
+          });
+        } catch {
+          // An unreadable draft falls back to the cached comparison; the gate
+          // still returns an actionable scorecard instead of a stack trace.
+        }
+        const comparison: SoundComparison =
+          assessment ?? (await compareSound(ctx, reference, draftRelative));
+        const scorecard: FitScorecard =
+          assessment?.scorecard ?? scorecardFromComparison(comparison);
+        const cutGrid: CutGridPoint[] =
+          assessment?.cutGrid ?? (await readCutGrid(ctx, analysis ?? item.filePath)) ?? [];
+        const visualDna = await readVisualDna(ctx);
+        const pass = scorecard.passed;
+        const verdict = pass
+          ? 'Pass — the draft fits the reference. You can render the final.'
+          : `Not ready — fix ${scorecard.blockers.length} blocker${scorecard.blockers.length === 1 ? '' : 's'} before rendering: ${scorecard.blockers[0] ?? 'the draft has no audio track'}. ${comparison.verdict}`;
         return ok({
           ...comparison,
-          fixes: comparison.feel.fixes,
+          cutGrid,
+          motionCurve: analysis?.motionCurve ?? [],
+          visualDna,
+          palette: visualDna.palette,
+          colorRoles: analysis?.colorRoles ?? analysis?.colorTokens ?? null,
+          fixes: scorecard.blockers,
+          scorecard,
+          score: scorecard.score,
+          passed: pass,
           pass,
-          verdict: pass ? 'Pass — sound fits the reference.' : comparison.verdict,
+          blockers: scorecard.blockers,
+          warnings: scorecard.warnings,
+          passedChecks: scorecard.passedChecks,
+          verdict,
         });
       } catch (error) {
         return fail(error);

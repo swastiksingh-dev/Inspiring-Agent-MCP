@@ -6,6 +6,7 @@ import { useMotionPreference } from '../motion/useReducedMotion.js';
 import { activitySlide } from '../motion/variants.js';
 import { Button } from '../components/ui/Button.js';
 import { EmptyState } from '../components/ui/EmptyState.js';
+import { focusRing } from '../components/ui/Input.js';
 
 function describe(event: ActivityEvent): { actor: string; action: string; target: string } {
   const payload = event.payload;
@@ -76,7 +77,7 @@ export function ActivityScreen() {
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="mono-label mb-2 text-accent">Live</p>
-          <h1 className="font-mono text-2xl font-bold text-text">Activity</h1>
+          <h1 tabIndex={-1} className="font-mono text-2xl font-bold text-text outline-none">Activity</h1>
           <p className="mt-1 text-[13px] text-muted">What your agents and your library have been doing.</p>
         </div>
         <div className="flex items-center gap-2">
@@ -85,7 +86,7 @@ export function ActivityScreen() {
             onChange={(event) => setFilter(event.target.value)}
             placeholder="Filter events…"
             aria-label="Filter activity"
-            className="h-9 w-44 rounded-control border border-border bg-surface px-3 text-[13px] text-text"
+            className={`h-9 w-44 rounded-control border border-border bg-surface px-3 text-[13px] text-text ${focusRing}`}
           />
           <Button size="sm" variant="secondary" onClick={togglePause}>
             {paused ? <Play size={14} /> : <Pause size={14} />}

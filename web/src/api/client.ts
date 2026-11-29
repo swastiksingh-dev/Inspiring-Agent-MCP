@@ -174,6 +174,8 @@ export interface ListParams {
   limit?: number;
   offset?: number;
   q?: string;
+  /** Optional (Agent 7 REST request): include items from descendant folders. */
+  includeSubfolders?: boolean;
 }
 export interface TrashEntry {
   kind: 'folder' | 'item';
@@ -295,6 +297,7 @@ export const api = {
     request<Folder>(`/folders/${encodeURIComponent(id)}`, json('PATCH', body)),
   moveFolder: (id: string, newParentId: string | null) =>
     request<Folder>(`/folders/${encodeURIComponent(id)}/move`, json('POST', { newParentId })),
+  /** One DELETE moves the folder (and its contents) to Trash. */
   deleteFolder: (id: string) => request<undefined>(`/folders/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   breadcrumbs: (id: string) =>
     request<{ breadcrumbs: Folder[] }>(`/folders/${encodeURIComponent(id)}/breadcrumbs`),
@@ -309,18 +312,8 @@ export const api = {
     id: string,
     body: Partial<Pick<ItemDetail, 'title' | 'description' | 'whyILike' | 'tags' | 'rating'>>,
   ) => request<ItemDetail>(`/items/${encodeURIComponent(id)}`, json('PATCH', body)),
+  /** One DELETE moves the item to Trash. Nothing is permanently removed here. */
   deleteItem: (id: string) => request<undefined>(`/items/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  /** Trash then permanently remove — the dashboard's "Delete" action. */
-  deleteItemPermanently: async (id: string) => {
-    const encoded = encodeURIComponent(id);
-    await request<undefined>(`/items/${encoded}`, { method: 'DELETE' });
-    await request<undefined>(`/trash/item/${encoded}`, { method: 'DELETE' });
-  },
-  deleteFolderPermanently: async (id: string) => {
-    const encoded = encodeURIComponent(id);
-    await request<undefined>(`/folders/${encoded}`, { method: 'DELETE' });
-    await request<undefined>(`/trash/folder/${encoded}`, { method: 'DELETE' });
-  },
   addComment: (id: string, text: string, timestampSec?: number) =>
     request<AiComment>(`/items/${encodeURIComponent(id)}/comments`, json('POST', { text, timestampSec })),
   retryAnalysis: (id: string) =>
@@ -336,11 +329,9 @@ export const api = {
     request<Page<ItemSummary>>(`/inbox${query(params)}`),
   approveInbox: (id: string, folderId: string) =>
     request<ItemDetail>(`/inbox/${encodeURIComponent(id)}/approve`, json('POST', { folderId })),
-  rejectInbox: async (id: string) => {
-    const encoded = encodeURIComponent(id);
-    await request<undefined>(`/inbox/${encoded}/reject`, json('POST'));
-    await request<undefined>(`/trash/item/${encoded}`, { method: 'DELETE' });
-  },
+  /** Rejecting trashes the item in one call — it stays recoverable from Trash. */
+  rejectInbox: (id: string) =>
+    request<undefined>(`/inbox/${encodeURIComponent(id)}/reject`, json('POST')),
   bulkApprove: (ids: string[], folderId: string) =>
     request<{ approved: number; failed: Array<{ id: string; message: string }> }>(
       '/inbox/bulk-approve',
@@ -362,6 +353,12 @@ export const api = {
     request<undefined>(`/moodboards/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   addBoardItem: (id: string, itemId: string, note?: string) =>
     request<{ ok: boolean }>(`/moodboards/${encodeURIComponent(id)}/items`, json('POST', { itemId, note })),
+  /** Agent 5/7 REST request: update the note on an existing board membership. */
+  updateBoardItemNote: (id: string, itemId: string, note: string) =>
+    request<{ ok: boolean }>(
+      `/moodboards/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}`,
+      json('PATCH', { note }),
+    ),
   removeBoardItem: (id: string, itemId: string) =>
     request<undefined>(`/moodboards/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}`, {
       method: 'DELETE',

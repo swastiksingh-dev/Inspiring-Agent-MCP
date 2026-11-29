@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import pino, { type Logger } from 'pino';
-import { homePaths } from './core/paths.js';
+import { defaultHomeDir, homePaths } from './core/paths.js';
 import { ensureRootTaste } from './core/taste.js';
 import { AppError, type Config } from './types.js';
 
@@ -12,17 +12,36 @@ export const DEFAULT_PORT = 4747;
 export const DEFAULT_HOST = '127.0.0.1';
 export const DEFAULT_UPLOAD_LIMIT_BYTES = 2 * 1024 * 1024 * 1024;
 
+/** Package version is the single source of truth for health/MCP server info. */
+export const PACKAGE_VERSION: string = (() => {
+  try {
+    // Works from both src/config.ts and dist/config.js (both one level below root).
+    const raw = fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8');
+    const pkg = JSON.parse(raw) as { version?: unknown };
+    return typeof pkg.version === 'string' && pkg.version ? pkg.version : '1.0.0';
+  } catch {
+    return '1.0.0';
+  }
+})();
+
 const USAGE = `Inspiring Agent MCP
 
 Usage:
-  inspiring-agent [--home <path>] [--stdio] [--help]
+  inspiring-agent [--home <path>] [--stdio] [--version] [--help]
+  inspiring-agent doctor
   npx tsx src/cli.ts [--home <path>] [--stdio]
 
 Options:
-  --home <path>      Library home (default: INSPIRING_AGENT_HOME or ~/InspiringAgent)
+  --home <path>      Library home (INSPIRING_AGENT_HOME, saved pointer,
+                     or ~/.inspiring-agent/Inspiring-Labs for a fresh install)
   --stdio            Run the stdio bridge (connects to or starts the background server)
-  --log-level <lvl>  Pino level: debug|info|warn|error (default: info)
-  --help             Show this help
+  --version, -v      Print the version and exit
+  --help, -h         Show this help
+  --log-level <lvl>  Pino level: debug|info|warn|error|silent (default: info)
+
+Commands:
+  doctor             Print a diagnostic table (Node, SQLite, sharp, ffmpeg,
+                     ffprobe, library path, port 4747). Read-only.
 
 Port is fixed at 4747 on 127.0.0.1. An override is rejected with a clear error.
 `;
@@ -31,6 +50,9 @@ export interface CliOptions {
   config: Config;
   stdio: boolean;
   help: boolean;
+  version: boolean;
+  /** Only supported positional command; null means "start the server". */
+  command: 'doctor' | null;
 }
 
 /**
@@ -76,18 +98,27 @@ export function parseCliArgs(argv: string[]): CliOptions {
       port: { type: 'string' },
       stdio: { type: 'boolean', default: false },
       'log-level': { type: 'string' },
-      help: { type: 'boolean', default: false },
+      help: { type: 'boolean', default: false, short: 'h' },
+      version: { type: 'boolean', default: false, short: 'v' },
     },
     allowPositionals: true,
     strict: true,
   });
-  if (positionals.length > 0) {
+  if (positionals.length > 0 && positionals[0] !== 'doctor') {
     throw new AppError(
       'VALIDATION_ERROR',
       400,
-      `Unexpected argument: '${positionals[0]}'. Try --help.`,
+      `Unexpected command: '${positionals[0]}'. Try --help.`,
     );
   }
+  if (positionals.length > 1) {
+    throw new AppError(
+      'VALIDATION_ERROR',
+      400,
+      `Unexpected argument: '${positionals[1]}'. Try --help.`,
+    );
+  }
+  const command: 'doctor' | null = positionals[0] === 'doctor' ? 'doctor' : null;
 
   const portValue = values.port ?? process.env.INSPIRING_AGENT_PORT;
   if (portValue !== undefined && portValue !== String(DEFAULT_PORT)) {
@@ -102,7 +133,7 @@ export function parseCliArgs(argv: string[]): CliOptions {
     values.home ??
     process.env.INSPIRING_AGENT_HOME ??
     readHomePointer() ??
-    path.join(os.homedir(), 'InspiringAgent');
+    defaultHomeDir();
   const logLevel = values['log-level'] ?? process.env.LOG_LEVEL ?? 'info';
   const allowedLevels = ['debug', 'info', 'warn', 'error', 'silent'];
   if (!allowedLevels.includes(logLevel)) {
@@ -121,7 +152,13 @@ export function parseCliArgs(argv: string[]): CliOptions {
     uploadLimitBytes: DEFAULT_UPLOAD_LIMIT_BYTES,
     isDev: process.env.NODE_ENV !== 'production',
   };
-  return { config, stdio: values.stdio === true, help: values.help === true };
+  return {
+    config,
+    stdio: values.stdio === true,
+    help: values.help === true,
+    version: values.version === true,
+    command,
+  };
 }
 
 export function createLogger(level: string): Logger {

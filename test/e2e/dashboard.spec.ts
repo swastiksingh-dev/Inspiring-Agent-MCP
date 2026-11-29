@@ -85,12 +85,14 @@ test('approve an inbox item from the queue', async ({ page }) => {
   await expect(page.getByText(title)).toHaveCount(0, { timeout: 10_000 });
 });
 
-test('keyboard shortcuts: / focuses search and K opens palette', async ({ page }) => {
+test('keyboard shortcuts: / focuses search and Ctrl+K opens palette', async ({ page }) => {
   await page.goto('/');
   await page.keyboard.press('/');
   await expect(page.getByRole('searchbox', { name: 'Search library' })).toBeFocused();
-  await page.locator('body').click({ position: { x: 5, y: 400 } });
-  await page.keyboard.press('k');
+  // Blur the search field by focusing a harmless element, not by clicking the
+  // sidebar at an arbitrary coordinate (which can navigate away).
+  await page.getByRole('heading', { level: 1 }).first().click();
+  await page.keyboard.press('Control+k');
   await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Command palette' })).toHaveCount(0);

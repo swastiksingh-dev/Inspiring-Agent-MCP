@@ -1,10 +1,20 @@
 import { AppError, type AiToolCall } from '../types.js';
+import { assertEndpoint } from './endpoint.js';
 
 /** Adapter-neutral request/response. No provider SDK, no extra dependency. */
 export type NormalizedMessage =
   | { role: 'user'; content: string; images?: string[] }
   | { role: 'assistant'; content: string; toolCalls?: AiToolCall[] }
-  | { role: 'tool'; id: string; name: string; content: string };
+  | {
+      role: 'tool';
+      id: string;
+      name: string;
+      content: string;
+      /** Images from a tool are carried INSIDE the tool result, never as a mid-turn user message. */
+      images?: string[];
+    };
+
+type ToolMessage = Extract<NormalizedMessage, { role: 'tool' }>;
 
 export interface ToolDefinition {
   name: string;
@@ -21,6 +31,8 @@ export interface ProviderRequest {
   maxTokens: number;
   timeoutMs: number;
   system: string;
+  /** Mirrors the Settings toggle. Re-checked on every request, not just on save. */
+  allowPrivate?: boolean;
   signal?: AbortSignal;
 }
 
@@ -32,12 +44,47 @@ export type ProviderEvent =
 
 type Emitter = (event: ProviderEvent) => void;
 
-function endpoint(baseUrl: string, protocol: 'openai' | 'anthropic'): string {
+function endpoint(baseUrl: string, protocol: 'openai' | 'anthropic', allowPrivate: boolean): string {
+  const url = new URL(assertEndpoint(baseUrl, allowPrivate));
   const path = protocol === 'openai' ? '/chat/completions' : '/messages';
-  // A user may paste either the host root or a full /v1 base.
-  return /\/v\d+(\/|$)/.test(new URL(baseUrl).pathname)
-    ? `${baseUrl}${path}`
-    : `${baseUrl}/v1${path}`;
+  // A user may paste either the host root or a full /v1 base. Build via URL so
+  // query strings (e.g. Azure api-version) stay before the appended path.
+  const versioned = /\/v\d+(\/|$)/.test(url.pathname);
+  url.pathname = `${url.pathname.replace(/\/$/, '')}${versioned ? path : `/v1${path}`}`;
+  return url.toString();
+}
+
+/**
+ * Upstream text is untrusted: it can echo headers, the API key, a Windows path
+ * or a stack trace. Only one sanitised line is ever passed to the UI.
+ */
+function safeDetail(text: unknown, max = 200): string {
+  const first = String(text ?? '').split(/\r?\n/, 1)[0] ?? '';
+  return first
+    .replace(/\b(?:sk|rk|pk|api)-[A-Za-z0-9_-]{8,}\b/gi, '[redacted]')
+    .replace(/\beyJ[A-Za-z0-9._-]{10,}/g, '[redacted]')
+    .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
+    .replace(/x-api-key\s*[:=]\s*\S+/gi, 'x-api-key: [redacted]')
+    .replace(/[A-Za-z]:\\[^\s,;]+/g, '[path]')
+    .replace(/\/(?:Users|home|tmp|var|mnt|opt)\/[^\s,;]+/g, '[path]')
+    .slice(0, max);
+}
+
+function upstreamError(status: number): AppError {
+  return new AppError(
+    'AI_UPSTREAM',
+    502,
+    `The AI endpoint returned ${status}. Check the endpoint and model in Settings.`,
+  );
+}
+
+function connectionError(error: unknown): AppError {
+  const detail = safeDetail((error as Error | undefined)?.message);
+  return new AppError(
+    'AI_UPSTREAM',
+    502,
+    `Could not reach the AI endpoint. ${detail || 'Check the endpoint URL in Settings.'}`,
+  );
 }
 
 async function streamLines(response: Response, onLine: (line: string) => void): Promise<void> {
@@ -58,19 +105,37 @@ async function streamLines(response: Response, onLine: (line: string) => void): 
   if (buffer.startsWith('data:')) onLine(buffer.slice(5).trim());
 }
 
-function upstreamError(status: number, text: string): AppError {
-  return new AppError(
-    'AI_UPSTREAM',
-    502,
-    `The AI endpoint returned ${status}. ${text.slice(0, 240)}`,
-  );
-}
+/**
+ * OpenAI-compatible chat format: an assistant tool_calls message is followed
+ * by one `role: tool` message per call. Images cannot live in a tool message,
+ * so they are emitted as a single user follow-up AFTER the whole tool batch.
+ */
+function openAiMessages(req: ProviderRequest): Array<Record<string, unknown>> {
+  const out: Array<Record<string, unknown>> = [];
+  const followUpState: { current: { content: string; images: string[] } | null } = {
+    current: null,
+  };
+  const flushFollowUp = (): void => {
+    const pending = followUpState.current;
+    if (!pending) return;
+    out.push({
+      role: 'user',
+      content: [
+        { type: 'text', text: pending.content },
+        ...pending.images.map((data) => ({
+          type: 'image_url',
+          image_url: { url: `data:image/jpeg;base64,${data}` },
+        })),
+      ],
+    });
+    followUpState.current = null;
+  };
 
-export async function streamOpenAi(req: ProviderRequest, emit: Emitter): Promise<void> {
-  const messages = req.messages.flatMap((message): Array<Record<string, unknown>> => {
-    if (message.role === 'user' && message.images?.length) {
-      return [
-        {
+  for (const message of req.messages) {
+    if (message.role !== 'tool') flushFollowUp();
+    if (message.role === 'user') {
+      if (message.images?.length) {
+        out.push({
           role: 'user',
           content: [
             { type: 'text', text: message.content },
@@ -79,25 +144,98 @@ export async function streamOpenAi(req: ProviderRequest, emit: Emitter): Promise
               image_url: { url: `data:image/jpeg;base64,${data}` },
             })),
           ],
-        },
-      ];
-    }
-    if (message.role === 'user' || message.role === 'assistant') {
-      const out: Record<string, unknown> = { role: message.role, content: message.content };
-      if (message.role === 'assistant' && message.toolCalls?.length) {
-        out.tool_calls = message.toolCalls.map((call) => ({
+        });
+      } else {
+        out.push({ role: 'user', content: message.content });
+      }
+    } else if (message.role === 'assistant') {
+      if (!message.content && !message.toolCalls?.length) continue;
+      const item: Record<string, unknown> = {
+        role: 'assistant',
+        content: message.content || null,
+      };
+      if (message.toolCalls?.length) {
+        item.tool_calls = message.toolCalls.map((call) => ({
           id: call.id,
           type: 'function',
           function: { name: call.name, arguments: JSON.stringify(call.input) },
         }));
       }
-      return [out];
+      out.push(item);
+    } else {
+      out.push({ role: 'tool', tool_call_id: message.id, content: message.content });
+      if (message.images?.length) {
+        const pending = followUpState.current;
+        followUpState.current = {
+          content: pending?.content ?? `The ${message.name} tool returned ${message.images.length} image(s).`,
+          images: [...(pending?.images ?? []), ...message.images],
+        };
+      }
     }
-    return [{ role: 'tool', tool_call_id: message.id, content: message.content }];
-  });
+  }
+  flushFollowUp();
+  return out;
+}
+
+/** Anthropic requires all tool_result blocks for one assistant turn in a SINGLE user message. */
+function anthropicMessages(req: ProviderRequest): Array<Record<string, unknown>> {
+  const out: Array<Record<string, unknown>> = [];
+  for (let i = 0; i < req.messages.length; i += 1) {
+    const message = req.messages[i];
+    if (message.role === 'tool') {
+      const group: ToolMessage[] = [];
+      while (i < req.messages.length && req.messages[i].role === 'tool') {
+        group.push(req.messages[i] as ToolMessage);
+        i += 1;
+      }
+      i -= 1;
+      out.push({
+        role: 'user',
+        content: group.map((tool) => {
+          const blocks: Array<Record<string, unknown>> = [
+            { type: 'text', text: tool.content || 'Tool finished.' },
+          ];
+          for (const data of tool.images ?? []) {
+            blocks.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } });
+          }
+          return { type: 'tool_result', tool_use_id: tool.id, content: blocks };
+        }),
+      });
+      continue;
+    }
+    if (message.role === 'user') {
+      if (message.images?.length) {
+        out.push({
+          role: 'user',
+          content: [
+            { type: 'text', text: message.content },
+            ...message.images.map((data) => ({
+              type: 'image',
+              source: { type: 'base64', media_type: 'image/jpeg', data },
+            })),
+          ],
+        });
+      } else {
+        out.push({ role: 'user', content: message.content });
+      }
+    } else {
+      if (!message.content && !message.toolCalls?.length) continue;
+      const content: Array<Record<string, unknown>> = [];
+      if (message.content) content.push({ type: 'text', text: message.content });
+      for (const call of message.toolCalls ?? []) {
+        content.push({ type: 'tool_use', id: call.id, name: call.name, input: call.input });
+      }
+      out.push({ role: 'assistant', content: content.length ? content : [{ type: 'text', text: '' }] });
+    }
+  }
+  return out;
+}
+
+export async function streamOpenAi(req: ProviderRequest, emit: Emitter): Promise<void> {
+  const messages = openAiMessages(req);
   let response: Response;
   try {
-    response = await fetch(endpoint(req.baseUrl, 'openai'), {
+    response = await fetch(endpoint(req.baseUrl, 'openai', req.allowPrivate === true), {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -117,11 +255,10 @@ export async function streamOpenAi(req: ProviderRequest, emit: Emitter): Promise
       redirect: 'error',
     });
   } catch (error) {
-    const cause = (error as Error & { cause?: unknown }).cause;
-    throw new AppError('AI_UPSTREAM', 502, `Could not reach the AI endpoint. ${(error as Error).message} ${String(cause ?? '').slice(0, 200)}`);
+    throw connectionError(error);
   }
   if (!response.ok) {
-    throw upstreamError(response.status, await response.text().catch(() => ''));
+    throw upstreamError(response.status);
   }
 
   const partials = new Map<number, { id: string; name: string; args: string }>();
@@ -171,42 +308,10 @@ export async function streamOpenAi(req: ProviderRequest, emit: Emitter): Promise
 }
 
 export async function streamAnthropic(req: ProviderRequest, emit: Emitter): Promise<void> {
-  const messages = req.messages.flatMap((message): Array<Record<string, unknown>> => {
-    if (message.role === 'user') {
-      if (message.images?.length) {
-        return [
-          {
-            role: 'user',
-            content: [
-              { type: 'text', text: message.content },
-              ...message.images.map((data) => ({
-                type: 'image',
-                source: { type: 'base64', media_type: 'image/jpeg', data },
-              })),
-            ],
-          },
-        ];
-      }
-      return [{ role: 'user', content: message.content }];
-    }
-    if (message.role === 'assistant') {
-      const content: Array<Record<string, unknown>> = [];
-      if (message.content) content.push({ type: 'text', text: message.content });
-      for (const call of message.toolCalls ?? []) {
-        content.push({ type: 'tool_use', id: call.id, name: call.name, input: call.input });
-      }
-      return [{ role: 'assistant', content: content.length ? content : [{ type: 'text', text: '' }] }];
-    }
-    return [
-      {
-        role: 'user',
-        content: [{ type: 'tool_result', tool_use_id: message.id, content: message.content }],
-      },
-    ];
-  });
+  const messages = anthropicMessages(req);
   let response: Response;
   try {
-    response = await fetch(endpoint(req.baseUrl, 'anthropic'), {
+    response = await fetch(endpoint(req.baseUrl, 'anthropic', req.allowPrivate === true), {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -229,11 +334,10 @@ export async function streamAnthropic(req: ProviderRequest, emit: Emitter): Prom
       redirect: 'error',
     });
   } catch (error) {
-    const cause = (error as Error & { cause?: unknown }).cause;
-    throw new AppError('AI_UPSTREAM', 502, `Could not reach the AI endpoint. ${(error as Error).message} ${String(cause ?? '').slice(0, 200)}`);
+    throw connectionError(error);
   }
   if (!response.ok) {
-    throw upstreamError(response.status, await response.text().catch(() => ''));
+    throw upstreamError(response.status);
   }
 
   const partials = new Map<number, { id: string; name: string; args: string }>();

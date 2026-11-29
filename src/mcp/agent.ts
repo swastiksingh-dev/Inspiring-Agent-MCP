@@ -21,7 +21,10 @@ gradient blobs, neon glow everywhere, spinning 3D logos or generic centred slide
 with get_item_audio(compareWith) or check_my_edit and do not render the final until it passes.
 For sound effects call sound_ready, then sound_make or sound_kit — never generate audio in code.
 Use get_motion for tested transitions tied to those sound events. Optional listening tools
-(sound_timeline, sound_profile, sound_critique) work only after their one-time model download.`;
+(sound_timeline, sound_profile, sound_critique) work only after their one-time model download.
+Follow the Visual Pre-Flight Checklist in the use_my_taste prompt before rendering any visual.
+Treat the check_my_edit scorecard as a hard gate: passed means blockers is empty, and informational
+notes such as "no large difference found" belong in passedChecks or warnings, never blockers.`;
 
 /** In stateless HTTP there is no persisted clientInfo, so the bridge/header supplies it. */
 export function agentNameFromHeader(value: string | undefined): string {

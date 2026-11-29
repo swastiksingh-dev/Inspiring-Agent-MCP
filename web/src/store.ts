@@ -38,6 +38,8 @@ interface UiState {
   celebrateCount: number;
   uploadOpen: boolean;
   uploadFolderId: string | null;
+  /** Pre-fills the link field when a failed download is converted to a manual upload. */
+  uploadLinkHint: string | null;
   toasts: Toast[];
   toggleSidebar: () => void;
   setDrawerOpen: (open: boolean) => void;
@@ -55,7 +57,7 @@ interface UiState {
   setTheme: (theme: 'dark' | 'light') => void;
   setReducedMotion: (value: boolean) => void;
   celebrate: () => void;
-  setUploadOpen: (open: boolean, folderId?: string | null) => void;
+  setUploadOpen: (open: boolean, folderId?: string | null, linkHint?: string | null) => void;
   pushToast: (toast: Omit<Toast, 'id'>) => void;
   dismissToast: (id: string) => void;
 }
@@ -98,6 +100,7 @@ export const useUiStore = create<UiState>()(
   celebrateCount: 0,
   uploadOpen: false,
   uploadFolderId: null,
+  uploadLinkHint: null,
   toasts: [],
   toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
   setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
@@ -116,7 +119,8 @@ export const useUiStore = create<UiState>()(
   setTheme: (theme) => set({ theme }),
   setReducedMotion: (reducedMotion) => set({ reducedMotion }),
   celebrate: () => set((state) => ({ celebrateCount: state.celebrateCount + 1 })),
-  setUploadOpen: (uploadOpen, uploadFolderId = null) => set({ uploadOpen, uploadFolderId }),
+  setUploadOpen: (uploadOpen, uploadFolderId = null, uploadLinkHint = null) =>
+    set({ uploadOpen, uploadFolderId, uploadLinkHint }),
   pushToast: (toast) =>
     set((state) => ({
       toasts: [...state.toasts.slice(-3), { ...toast, id: `toast-${toastSequence++}` }],

@@ -1,6 +1,10 @@
-import { promises as fs } from 'node:fs';
+import { promises as fs, constants as fsConstants } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { AppError } from '../types.js';
+import type { Database } from 'better-sqlite3';
+import { checkpointAndCloseDb, openDb } from '../db/db.js';
+import { putSetting } from '../db/repos.js';
+import { AppError, type CoreContext } from '../types.js';
 
 export function homePaths(
   homeDir: string,
@@ -16,6 +20,19 @@ export function homePaths(
     backupsDir: path.join(homeDir, 'backups'),
     toolsDir: path.join(homeDir, 'tools'),
   };
+}
+
+/**
+ * Fresh-user library location: `<pointer base>/.inspiring-agent/Inspiring-Labs`.
+ * A saved pointer (`home.json`) and INSPIRING_AGENT_HOME / `--home` always win —
+ * they are resolved in config.ts, which calls this only as the final fallback.
+ * This helper never reads or writes the pointer, so an existing library is
+ * never redirected by a default change.
+ */
+export function defaultHomeDir(
+  baseDir: string = process.env.INSPIRING_AGENT_POINTER_DIR ?? os.homedir(),
+): string {
+  return path.join(baseDir, '.inspiring-agent', 'Inspiring-Labs');
 }
 
 function pathError(part: string): AppError {
@@ -168,4 +185,101 @@ export async function removeWithRetry(target: string, recursive = false): Promis
     }
   }
   throw lastError;
+}
+
+// ------------------------------------------------------------ home pointer ---
+
+function pointerBaseDir(): string {
+  return process.env.INSPIRING_AGENT_POINTER_DIR ?? os.homedir();
+}
+
+/** Same location/format as config.ts's homePointerPath, kept here so db moves
+ * can be completed without importing the server config module. */
+export function homePointerPath(baseDir: string = pointerBaseDir()): string {
+  return path.join(baseDir, '.inspiring-agent', 'home.json');
+}
+
+/** Persist the chosen library location atomically (mirrors config.ts). */
+export async function setHomePointer(homeDir: string, baseDir?: string): Promise<void> {
+  const file = homePointerPath(baseDir ?? pointerBaseDir());
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await atomicWriteFile(file, `${JSON.stringify({ homeDir }, null, 2)}\n`);
+}
+
+/**
+ * Move the running library to a new home and reopen the database there.
+ *
+ * Order matters: the WAL is checkpointed before index.db is copied, the old
+ * handle is closed only after every file has been copied successfully, and the
+ * pointer is rolled back if the new database cannot be opened. After this
+ * resolves, `ctx.db` and `ctx.config` both reference the new home, so the next
+ * `/api/settings` or MCP call reads the new index.db without a restart.
+ *
+ * Note for the REST layer: if `deps.db` is a separate field on AppDeps, assign
+ * the returned handle to it as well (`deps.db = returnedHandle`).
+ */
+export async function reopenDatabaseAtNewHome(
+  ctx: CoreContext,
+  newHomeDir: string,
+): Promise<Database> {
+  const newHome = path.resolve(newHomeDir);
+  const oldHome = path.resolve(ctx.config.homeDir);
+  if (newHome === oldHome) {
+    throw new AppError('VALIDATION_ERROR', 400, 'The library is already at this location.');
+  }
+  if (isInside(oldHome, newHome) || isInside(newHome, oldHome)) {
+    throw new AppError(
+      'VALIDATION_ERROR',
+      400,
+      'The new library path cannot be inside the current library, or contain it.',
+    );
+  }
+  const stat = await fs.stat(newHome).catch(() => null);
+  if (!stat?.isDirectory()) {
+    throw new AppError('VALIDATION_ERROR', 400, 'Choose an existing folder for the library.');
+  }
+  await fs.access(newHome, fsConstants.W_OK);
+  const existing = await fs.readdir(safeJoin(newHome, 'library')).catch(() => []);
+  if (existing.some((entry) => entry !== 'taste.md' && entry !== '.folder.json')) {
+    throw new AppError(
+      'CONFLICT',
+      409,
+      'The chosen folder already contains a library. Pick an empty folder or move its contents first.',
+    );
+  }
+
+  // Flush WAL so the copied index.db is complete; -wal/-shm are intentionally
+  // not copied — the reopened database creates fresh ones.
+  ctx.db.pragma('wal_checkpoint(TRUNCATE)');
+  for (const name of ['library', 'inbox', '.trash', 'backups', 'tools']) {
+    const source = path.join(oldHome, name);
+    if (!(await exists(source))) continue;
+    await fs.cp(source, path.join(newHome, name), { recursive: true, force: true });
+  }
+  await fs.copyFile(path.join(oldHome, 'index.db'), path.join(newHome, 'index.db'));
+  for (const name of ['settings.json', 'visual-dna.json']) {
+    const source = path.join(oldHome, name);
+    if (await exists(source)) await fs.copyFile(source, path.join(newHome, name));
+  }
+
+  await setHomePointer(newHome);
+  const oldDb = ctx.db;
+  let next: Database;
+  try {
+    checkpointAndCloseDb(oldDb);
+    next = openDb(newHome);
+  } catch (error) {
+    // Keep the process usable: restore the pointer and the old handle.
+    await setHomePointer(oldHome);
+    try {
+      ctx.db = openDb(oldHome);
+    } catch {
+      ctx.db = oldDb;
+    }
+    throw error;
+  }
+  ctx.db = next;
+  Object.assign(ctx.config, homePaths(newHome));
+  putSetting(next, 'library_location', newHome);
+  return next;
 }

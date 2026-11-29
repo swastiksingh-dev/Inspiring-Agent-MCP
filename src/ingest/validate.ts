@@ -1,5 +1,7 @@
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
 import { AppError, type ItemType } from '../types.js';
-import { sanitizeFileName, slugify } from '../core/paths.js';
+import { realpathSafe, sanitizeFileName, slugify } from '../core/paths.js';
 
 export const ALLOWED_EXTENSIONS = new Set([
   'jpg',
@@ -76,7 +78,7 @@ export interface FileValidation {
   head?: Buffer | null;
 }
 
-/** Shared validation for uploads, agent file saves, and (later) link downloads. */
+/** Shared validation for uploads, agent file saves, and link downloads. */
 export function validateFile(input: FileValidation): {
   type: ItemType;
   storedName: string;
@@ -158,4 +160,51 @@ export function sniffMagic(extension: string, head: Buffer): void {
     default:
       break;
   }
+}
+
+export interface PathValidationInput {
+  homeDir: string;
+  uploadLimitBytes: number;
+  filePath: string;
+}
+
+/**
+ * Validate an agent-supplied file path before it enters the library.
+ *
+ * This is the single choke point for `save_item({ kind: 'filePath' })`:
+ * realpath containment rejects `../` traversal and symlinks that escape the
+ * library, then `validateFile()` applies the extension allowlist, executable
+ * blocklist, size limit and magic-byte sniff. Errors are deliberately generic
+ * — the attempted absolute path is never echoed back to the caller.
+ */
+export async function validateFilePath(input: PathValidationInput): Promise<{
+  type: ItemType;
+  storedName: string;
+  extension: string;
+  safePath: string;
+  sizeBytes: number;
+  originalName: string;
+}> {
+  const safePath = await realpathSafe(input.homeDir, input.filePath);
+  const stat = await fs.stat(safePath);
+  if (!stat.isFile()) {
+    throw new AppError('VALIDATION_ERROR', 400, 'That path is not a file.');
+  }
+  const handle = await fs.open(safePath, 'r');
+  const head = Buffer.alloc(32);
+  await handle.read(head, 0, 32, 0);
+  await handle.close();
+  const originalName = path.basename(safePath);
+  const validation = validateFile({
+    fileName: originalName,
+    sizeBytes: stat.size,
+    uploadLimitBytes: input.uploadLimitBytes,
+    head,
+  });
+  return {
+    ...validation,
+    safePath,
+    sizeBytes: stat.size,
+    originalName,
+  };
 }

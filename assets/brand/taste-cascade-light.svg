@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="700" viewBox="0 0 1200 700" role="img" aria-labelledby="title desc">
+  <title id="title">Taste inheritance</title>
+  <desc id="desc">Root, parent and child folders each carry a taste.md. The child reads the full chain in order, from root to parent to child.</desc>
+  <defs>
+    <style>
+      .mono { font-family: 'Geist Mono', 'JetBrains Mono', ui-monospace, monospace; }
+      .serif { font-family: Newsreader, Georgia, 'Times New Roman', serif; }
+    </style>
+    <pattern id="dotgrid" width="26" height="26" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="3" r="1.4" fill="#262626"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="700" fill="#141414"/>
+  <rect width="1200" height="700" fill="url(#dotgrid)"/>
+  <rect x="20" y="20" width="1160" height="660" fill="none" stroke="#262626" stroke-width="2"/>
+  <text x="60" y="78" class="mono" font-size="30" font-weight="700" fill="#EDEDED">Taste inheritance</text>
+  <text x="60" y="112" class="serif" font-size="20" font-style="italic" fill="#8A8A8A">Read from root to child, in order.</text>
+
+  <g>
+    <rect x="120" y="170" width="620" height="120" rx="12" fill="#1B1B1C" stroke="#262626" stroke-width="2"/>
+    <rect x="120" y="170" width="6" height="120" fill="#E8805F"/>
+    <text x="152" y="218" class="mono" font-size="24" font-weight="700" fill="#EDEDED">root</text>
+    <rect x="152" y="240" width="96" height="24" rx="4" fill="#141414" stroke="#E8805F" stroke-width="2"/>
+    <text x="162" y="257" class="mono" font-size="12" fill="#EDEDED">taste.md</text>
+    <text x="272" y="257" class="mono" font-size="14" fill="#8A8A8A">global taste profile</text>
+  </g>
+
+  <g stroke="#3E6FB0" stroke-width="2" fill="#3E6FB0">
+    <line x1="430" y1="292" x2="542" y2="334"/>
+    <polygon points="548,340 534,336 540,326"/>
+  </g>
+  <text x="460" y="318" class="mono" font-size="12" fill="#8A8A8A">inherited taste</text>
+
+  <g>
+    <rect x="240" y="340" width="620" height="120" rx="12" fill="#1B1B1C" stroke="#262626" stroke-width="2"/>
+    <rect x="240" y="340" width="6" height="120" fill="#3E6FB0"/>
+    <text x="272" y="388" class="mono" font-size="24" font-weight="700" fill="#EDEDED">parent</text>
+    <rect x="272" y="410" width="96" height="24" rx="4" fill="#141414" stroke="#3E6FB0" stroke-width="2"/>
+    <text x="282" y="427" class="mono" font-size="12" fill="#EDEDED">taste.md</text>
+    <text x="392" y="427" class="mono" font-size="14" fill="#8A8A8A">category rules</text>
+  </g>
+
+  <g stroke="#3E6FB0" stroke-width="2" fill="#3E6FB0">
+    <line x1="550" y1="462" x2="662" y2="504"/>
+    <polygon points="668,510 654,506 660,496"/>
+  </g>
+  <text x="580" y="488" class="mono" font-size="12" fill="#8A8A8A">inherited taste</text>
+
+  <g>
+    <rect x="360" y="510" width="620" height="120" rx="12" fill="#1B1B1C" stroke="#262626" stroke-width="2"/>
+    <rect x="360" y="510" width="6" height="120" fill="#E8805F"/>
+    <text x="392" y="558" class="mono" font-size="24" font-weight="700" fill="#EDEDED">child</text>
+    <rect x="392" y="580" width="96" height="24" rx="4" fill="#141414" stroke="#E8805F" stroke-width="2"/>
+    <text x="402" y="597" class="mono" font-size="12" fill="#EDEDED">taste.md</text>
+    <text x="512" y="597" class="mono" font-size="14" fill="#8A8A8A">this project only</text>
+  </g>
+
+  <line x1="60" y1="660" x2="1140" y2="660" stroke="#262626" stroke-width="2"/>
+  <text x="60" y="688" class="mono" font-size="13" fill="#8A8A8A">Every folder has a taste.md. An agent reads the whole chain before it creates anything.</text>
+</svg>

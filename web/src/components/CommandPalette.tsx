@@ -122,7 +122,7 @@ export function CommandPalette() {
               placeholder="Search folders, items, actions…"
               aria-label="Command palette search"
               aria-activedescendant={filtered[active] ? `palette-option-${active}` : undefined}
-              className="h-14 flex-1 bg-transparent text-sm text-text outline-none placeholder:text-muted"
+              className="h-14 flex-1 bg-transparent text-sm text-text placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-raised"
             />
             <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted">ESC</kbd>
           </div>

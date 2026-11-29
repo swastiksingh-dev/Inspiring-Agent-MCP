@@ -24,7 +24,7 @@ export interface AppDeps {
 
 export function createApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({ logger: { level: deps.config.logLevel }, bodyLimit: 1024 * 1024 });
-  installGuards(app);
+  installGuards(app, () => deps.config.port);
   void app.register(multipart, { limits: { fileSize: deps.config.uploadLimitBytes, files: 50 } });
   registerStatic(app, deps.ctx);
   registerRoutes(app, deps);
@@ -33,12 +33,18 @@ export function createApp(deps: AppDeps): FastifyInstance {
 
   // Stateless Streamable HTTP MCP: a fresh server per request (MCP_SPECIFICATION.md §2).
   app.post('/mcp', async (request, reply) => {
-    const host = request.headers.host ?? 'localhost:4747';
+    // Never derive allowedHosts from the request itself — that would let an
+    // attacker choose a Host and defeat DNS-rebinding protection. Read the port
+    // per request: the integration harness listens on an ephemeral port.
+    const mcpAllowedHosts = ['localhost', '127.0.0.1', '[::1]'];
+    for (const port of new Set([4747, deps.config.port])) {
+      mcpAllowedHosts.push(`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`);
+    }
     const agentName = (request.headers['x-agent-name'] as string | undefined) ?? 'unknown-agent';
     const server = createMcpServer(deps.ctx, agentName);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
-      allowedHosts: [host, 'localhost:4747', '127.0.0.1:4747'],
+      allowedHosts: [...new Set(mcpAllowedHosts)],
       allowedOrigins: [],
       enableDnsRebindingProtection: true,
     });

@@ -22,7 +22,19 @@ function masterPath(homeDir: string): string {
   return path.join(homeDir, MASTER_FILE);
 }
 
-/** Run PowerShell hidden with piped stdio — no console window, no argv secrets. */
+const KEY_OP_TIMEOUT_MS = 3000;
+
+/** Only an errno code is safe to surface; stderr/text can echo the key or a path. */
+function safeReason(error: unknown): string {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return typeof code === 'string' && /^[A-Z_]+$/.test(code) ? ` (${code})` : '';
+}
+
+/**
+ * Run PowerShell hidden with piped stdio — no console window, no argv secrets.
+ * A hard 3 s deadline stops a hung DPAPI call from stalling a chat turn.
+ * stderr is deliberately drained and never included in an error message.
+ */
 function runHidden(script: string, input: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(
@@ -31,17 +43,41 @@ function runHidden(script: string, input: string): Promise<string> {
       { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] },
     );
     let stdout = '';
-    let stderr = '';
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill();
+      reject(new AppError('INTERNAL', 500, 'Windows key protection timed out. Try again in Settings.'));
+    }, KEY_OP_TIMEOUT_MS);
+    timer.unref?.();
     child.stdout.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString();
+      stdout = (stdout + chunk.toString()).slice(0, 8192);
     });
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString();
+    child.stderr.resume();
+    child.stdin.on('error', () => {
+      // A killed child can close the pipe before the input is written.
     });
-    child.once('error', reject);
+    child.once('error', () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(new AppError('INTERNAL', 500, 'Windows key protection is unavailable. Re-enter the key in Settings.'));
+    });
     child.once('close', (code) => {
+      clearTimeout(timer);
+      if (settled) return;
+      settled = true;
       if (code === 0) resolve(stdout.trim());
-      else reject(new Error(stderr.trim().slice(0, 300) || `PowerShell exited with ${code}.`));
+      else {
+        reject(
+          new AppError(
+            'INTERNAL',
+            500,
+            `Windows key protection failed (exit ${code}). Re-enter the key in Settings.`,
+          ),
+        );
+      }
     });
     child.stdin.end(input);
   });
@@ -94,11 +130,10 @@ export async function saveSecret(homeDir: string, value: string): Promise<void> 
     await fs.writeFile(tmp, `${encrypted}\n`, { mode: 0o600 });
     await fs.rename(tmp, target);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'unknown error';
     throw new AppError(
       'INTERNAL',
       500,
-      `Could not encrypt and save the API key. ${message}`,
+      `Could not encrypt and save the API key${safeReason(error)}. Re-enter it in Settings.`,
     );
   }
 }
@@ -114,11 +149,10 @@ export async function readSecret(homeDir: string): Promise<string | null> {
   try {
     return await decrypt(homeDir, stored.trim());
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'unknown error';
     throw new AppError(
       'INTERNAL',
       500,
-      `Could not decrypt the saved API key. Re-enter it in Settings. ${message}`,
+      `Could not decrypt the saved API key${safeReason(error)}. Re-enter it in Settings.`,
     );
   }
 }

@@ -127,3 +127,91 @@ export function signaturesNear(a: number[], b: number[], threshold = 6): boolean
   }
   return difference / a.length < threshold;
 }
+
+// -------------------------------------------------- deterministic motion data ---
+
+/** One ffmpeg `scene` score. No AI model is involved. */
+export interface SceneSample {
+  time: number;
+  score: number;
+}
+
+/** Frozen AnalysisJson v3 shape (see docs/COORDINATION.md §2). */
+export interface MotionSegment {
+  fromSec: number;
+  toSec: number;
+  level: 'low' | 'medium' | 'high';
+}
+
+export interface MotionCurveResult {
+  motionCurve: MotionSegment[];
+  motionPeaks: number[];
+}
+
+const SCENE_NUMBER = '([0-9]*\\.?[0-9]+(?:[eE][+-]?[0-9]+)?)';
+
+/** Parse `pts_time` + `lavfi.scene_score` from ffmpeg showinfo output. */
+export function parseSceneSamples(stderr: string): SceneSample[] {
+  const timePattern = new RegExp(`pts_time:${SCENE_NUMBER}`);
+  const scorePattern = new RegExp(`(?:lavfi\\.)?scene_score[:=]${SCENE_NUMBER}`);
+  const samples: SceneSample[] = [];
+  for (const line of stderr.split(/\r?\n/)) {
+    const time = Number(timePattern.exec(line)?.[1]);
+    const score = Number(scorePattern.exec(line)?.[1]);
+    if (!Number.isFinite(time) || !Number.isFinite(score)) continue;
+    samples.push({ time, score });
+  }
+  return samples.sort((a, b) => a.time - b.time);
+}
+
+const round2 = (value: number): number => Math.round(value * 100) / 100;
+
+/**
+ * Divide the film into equal windows and label each with a measured activity
+ * level. Peaks are the strongest sampled moments, thinned so one burst cannot
+ * fill the list. All values come from ffmpeg scene scores (or, as a labelled
+ * fallback, the detected cuts) — never from a model.
+ */
+export function computeMotionCurve(
+  durationSec: number,
+  samples: SceneSample[] = [],
+  fallbackTimes: number[] = [],
+): MotionCurveResult {
+  const duration = Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 0;
+  if (!duration) return { motionCurve: [], motionPeaks: [] };
+
+  const segments = Math.max(2, Math.min(12, Math.round(duration / 5)));
+  const motionCurve: MotionSegment[] = [];
+  for (let index = 0; index < segments; index += 1) {
+    const fromSec = (duration * index) / segments;
+    const toSec = (duration * (index + 1)) / segments;
+    const within = samples.filter((sample) => sample.time >= fromSec && sample.time < toSec);
+    const peak = within.reduce((best, sample) => Math.max(best, sample.score), 0);
+    const mean = within.length
+      ? within.reduce((sum, sample) => sum + sample.score, 0) / within.length
+      : 0;
+    const changes = within.filter((sample) => sample.score >= 0.15).length;
+    const hasFallbackCut = fallbackTimes.some((time) => time >= fromSec && time < toSec);
+    const level: MotionSegment['level'] =
+      peak >= 0.35 || mean >= 0.2 || changes >= 3
+        ? 'high'
+        : peak >= 0.12 || mean >= 0.06 || changes >= 1 || hasFallbackCut
+          ? 'medium'
+          : 'low';
+    motionCurve.push({ fromSec: round2(fromSec), toSec: round2(toSec), level });
+  }
+
+  const ranked = [...samples].filter((sample) => sample.score >= 0.3).sort((a, b) => b.score - a.score);
+  const peaks: number[] = [];
+  for (const sample of ranked) {
+    if (peaks.every((time) => Math.abs(time - sample.time) >= 0.75)) peaks.push(round2(sample.time));
+    if (peaks.length >= 12) break;
+  }
+  if (!peaks.length) {
+    for (const time of [...fallbackTimes].sort((a, b) => a - b)) {
+      if (peaks.every((existing) => Math.abs(existing - time) >= 0.75)) peaks.push(round2(time));
+      if (peaks.length >= 12) break;
+    }
+  }
+  return { motionCurve, motionPeaks: peaks.sort((a, b) => a - b) };
+}

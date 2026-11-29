@@ -23,7 +23,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
       <div className="mx-auto max-w-xl p-8" role="alert">
         <div className="rounded-card border border-danger/30 bg-danger/5 p-6 text-center">
           <AlertTriangle className="mx-auto text-danger" size={32} />
-          <h1 className="mt-4 font-mono text-lg font-semibold text-text">This screen could not load</h1>
+          <h1 tabIndex={-1} className="mt-4 font-mono text-lg font-semibold text-text outline-none">This screen could not load</h1>
           <p className="mt-2 text-sm text-muted">{this.state.error.message}</p>
           <Button className="mt-5" variant="secondary" onClick={() => this.setState({ error: null })}>
             <RefreshCw size={14} /> Try again

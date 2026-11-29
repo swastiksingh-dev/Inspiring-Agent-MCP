@@ -19,8 +19,13 @@
   "mcp": {
     "servers": {
       "inspiring-agent": {
-        "type": "remote",
-        "url": "http://localhost:4747/mcp",
+        "type": "local",
+        "command": [
+          "D:\\nodejs\\node.exe",
+          "D:\\Inspiring Agent MCP\\dist\\cli.js",
+          "--stdio"
+        ],
+        "enabled": true,
         "timeout": 30000
       }
     }

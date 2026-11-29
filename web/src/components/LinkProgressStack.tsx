@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, Download, X } from 'lucide-react';
 import { useUiStore } from '../store.js';
+import { useMotionPreference } from '../motion/useReducedMotion.js';
 import { floatUp } from '../motion/variants.js';
 
 const SEGMENTS = 20;
@@ -9,6 +10,8 @@ const SEGMENTS = 20;
 export function LinkProgressStack() {
   const downloads = useUiStore((state) => state.linkDownloads);
   const remove = useUiStore((state) => state.removeLinkDownload);
+  const setUploadOpen = useUiStore((state) => state.setUploadOpen);
+  const reduced = useMotionPreference();
 
   return (
     <div className="pointer-events-none fixed bottom-24 left-1/2 z-[70] w-[340px] max-w-[calc(100vw-32px)] -translate-x-1/2 lg:bottom-6">
@@ -16,10 +19,10 @@ export function LinkProgressStack() {
         {downloads.map((entry) => {
           const tone =
             entry.status === 'done'
-              ? 'border-success/60 bg-[#08110C]/95'
+              ? 'border-success/60 bg-surface'
               : entry.status === 'failed'
-                ? 'border-danger/60 bg-[#140906]/95'
-                : 'border-accent/70 bg-[#120C09]/95';
+                ? 'border-danger/60 bg-surface'
+                : 'border-accent/70 bg-raised';
           const filled = Math.round((Math.max(0, entry.percent) / 100) * SEGMENTS);
           return (
             <motion.div
@@ -39,8 +42,11 @@ export function LinkProgressStack() {
                         ? 'bg-danger/20 text-danger'
                         : 'bg-accent/20 text-accent'
                   }`}
-                  animate={entry.status === 'downloading' ? { scale: [1, 1.12, 1] } : { scale: 1 }}
-                  transition={{ duration: 1.4, repeat: entry.status === 'downloading' ? Infinity : 0 }}
+                  animate={entry.status === 'downloading' && !reduced ? { scale: [1, 1.12, 1] } : { scale: 1 }}
+                  transition={{
+                    duration: 1.4,
+                    repeat: entry.status === 'downloading' && !reduced ? Infinity : 0,
+                  }}
                 >
                   {entry.status === 'done' ? <Check size={15} /> : entry.status === 'failed' ? <X size={15} /> : <Download size={15} />}
                 </motion.span>
@@ -73,6 +79,18 @@ export function LinkProgressStack() {
               ) : null}
               {entry.percent >= 0 ? (
                 <p className="mt-1.5 text-right font-mono text-[10px] font-semibold tracking-wider text-accent">{entry.percent}%</p>
+              ) : null}
+              {entry.status === 'failed' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUploadOpen(true, null, entry.url);
+                    remove(entry.jobId);
+                  }}
+                  className="mt-3 w-full rounded-control border border-accent/50 bg-accent/10 px-3 py-2 font-mono text-[12px] uppercase tracking-wider text-accent hover:bg-accent/20"
+                >
+                  Upload file manually instead
+                </button>
               ) : null}
             </motion.div>
           );

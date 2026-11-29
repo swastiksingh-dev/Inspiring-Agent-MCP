@@ -101,7 +101,10 @@ describe('inbox and agent saves', () => {
       'opencode',
     );
     expect(fromUrl.status).toBe('inbox');
-    expect(getItemById(harness.ctx.db, fromUrl.id)?.type).toBe('link');
+    const savedUrlRow = getItemById(harness.ctx.db, fromUrl.id);
+    expect(savedUrlRow?.type).toBe('link');
+    expect(savedUrlRow?.createdBy).toBe('agent');
+    expect(savedUrlRow?.agentName).toBe('opencode');
 
     const approved = await approveInboxItem(harness.ctx, fromText.id, folder.id);
     expect(approved.status).toBe('approved');

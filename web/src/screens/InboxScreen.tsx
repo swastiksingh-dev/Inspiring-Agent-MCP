@@ -1,20 +1,21 @@
 import { Check, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { ItemSummary } from '../api/client.js';
+import { api, type ItemSummary } from '../api/client.js';
 import {
   useApproveInbox,
   useBulkApprove,
   useBulkReject,
   useFolders,
   useInbox,
-  useRejectInbox,
+  useTrashWithUndo,
 } from '../api/hooks.js';
 import { Button } from '../components/ui/Button.js';
 import { Badge } from '../components/ui/Chips.js';
 import { EmptyState } from '../components/ui/EmptyState.js';
 import { ErrorState } from '../components/ui/ErrorState.js';
 import { FolderPicker } from '../components/ui/FolderPicker.js';
+import { focusRing } from '../components/ui/Input.js';
 import { Thumb } from '../components/ui/Thumb.js';
 import { Skeleton } from '../components/ui/Skeleton.js';
 import { useUiStore } from '../store.js';
@@ -24,7 +25,7 @@ export function InboxScreen() {
   const inbox = useInbox();
   const folders = useFolders(undefined, 10);
   const approve = useApproveInbox();
-  const reject = useRejectInbox();
+  const trashWithUndo = useTrashWithUndo();
   const bulkApprove = useBulkApprove();
   const bulkReject = useBulkReject();
   const pushToast = useUiStore((state) => state.pushToast);
@@ -45,8 +46,13 @@ export function InboxScreen() {
     pushToast({ title: `Approved “${item.title}”`, tone: 'success' });
   };
   const doReject = async (item: ItemSummary) => {
-    await reject.mutateAsync(item.id);
-    pushToast({ title: `Removed “${item.title}”`, tone: 'info' });
+    // One reject call trashes the item; the toast offers a real restore.
+    await trashWithUndo({
+      kind: 'item',
+      id: item.id,
+      label: item.title,
+      remove: () => api.rejectInbox(item.id),
+    });
   };
 
   useEffect(() => {
@@ -88,7 +94,7 @@ export function InboxScreen() {
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="mono-label mb-2 text-accent">Review queue</p>
-          <h1 className="font-mono text-2xl font-bold text-text">Inbox</h1>
+          <h1 tabIndex={-1} className="font-mono text-2xl font-bold text-text outline-none">Inbox</h1>
           <p className="mt-1 text-[13px] text-muted">
             {items.length} agent save{items.length === 1 ? '' : 's'} waiting for approval.
           </p>
@@ -143,7 +149,7 @@ export function InboxScreen() {
                   checked={selected.has(item.id)}
                   onChange={() => toggle(item.id)}
                   aria-label={`Select ${item.title}`}
-                  className="h-4 w-4 accent-[var(--color-accent)]"
+                  className={`h-4 w-4 accent-[var(--color-accent)] ${focusRing}`}
                 />
                 <button type="button" onClick={() => navigate(`/item/${item.id}`)} className="h-14 w-24 shrink-0 overflow-hidden rounded-thumb bg-raised">
                   <Thumb path={item.thumbnailPath} alt={item.title} fallbackLabel={item.type} className="h-full w-full object-cover" />

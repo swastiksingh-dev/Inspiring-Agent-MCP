@@ -1,0 +1,64 @@
+name: Bug report
+description: Something is broken, crashes, or behaves differently from the documented contract.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please redact API keys, personal paths and other
+        private content from logs before pasting them here. This is a local-first
+        app: describe what happened on **your** machine, not on a shared service.
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps, starting from a fresh launch where possible.
+      placeholder: |
+        1. Start the app with `npm run dev`
+        2. Create folder ...
+        3. Upload ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected-actual
+    attributes:
+      label: Expected vs actual behaviour
+      description: What you expected to happen, and what happened instead.
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: OS and Node version
+      placeholder: "Windows 11, Node 24.22.3"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted logs / error text
+      description: Paste the exact error message. Remove secrets and personal paths.
+      render: shell
+
+  - type: input
+    id: library-size
+    attributes:
+      label: Approximate library size
+      description: Number of items / folders, if relevant to a performance issue.
+      placeholder: "e.g. ~1,200 items, 40 folders"
+
+  - type: dropdown
+    id: security
+    attributes:
+      label: Is this a security vulnerability?
+      description: If yes, do NOT post details here — use private vulnerability reporting (see SECURITY.md).
+      options:
+        - "No"
+        - "Yes - I will report it privately instead"
+    validations:
+      required: true

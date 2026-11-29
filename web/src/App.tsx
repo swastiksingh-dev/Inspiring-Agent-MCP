@@ -1,8 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { lazy, Suspense, useEffect, useRef, type ComponentType } from 'react';
+import { lazy, Suspense, useEffect, type ComponentType } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useFolders, useSettings } from './api/hooks.js';
-import { checkForUpdates } from './api/updates.js';
 import { BottomNav } from './components/BottomNav.js';
 import { AiChatPanel } from './components/AiChatPanel.js';
 import { CommandPalette } from './components/CommandPalette.js';
@@ -42,8 +41,6 @@ export function App() {
   const setDrawerOpen = useUiStore((state) => state.setDrawerOpen);
   const setAiPanelOpen = useUiStore((state) => state.setAiPanelOpen);
   const shortcutsOpen = useUiStore((state) => state.shortcutsOpen);
-  const pushToast = useUiStore((state) => state.pushToast);
-  const updateChecked = useRef(false);
 
   useEffect(() => {
     if (!settings.data) return;
@@ -71,10 +68,6 @@ export function App() {
         const input = document.querySelector<HTMLInputElement>('[data-search-input]');
         input?.focus();
         input?.select();
-      } else if (event.key.toLowerCase() === 'k' && !typing) {
-        // Convenience shortcut on layouts where Ctrl/Cmd+K is owned by the browser.
-        event.preventDefault();
-        setPaletteOpen(true);
       } else if (event.key === '?' && !typing) {
         event.preventDefault();
         setShortcutsOpen(true);
@@ -89,24 +82,28 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [setPaletteOpen, setShortcutsOpen, setDrawerOpen, setAiPanelOpen, location.pathname]);
 
+  // Route changes move focus to the screen heading. Lazy screens may mount a
+  // frame later, so retry briefly instead of focusing a heading that isn't there.
   useEffect(() => {
-    document.querySelector<HTMLElement>('main h1')?.focus();
+    let frame = 0;
+    let attempts = 0;
+    const focusHeading = () => {
+      const heading = document.querySelector<HTMLElement>('main h1[tabindex="-1"]');
+      if (heading) {
+        heading.focus({ preventScroll: true });
+        return true;
+      }
+      return false;
+    };
+    const tick = () => {
+      if (focusHeading() || attempts++ > 30) return;
+      frame = window.requestAnimationFrame(tick);
+    };
+    frame = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(frame);
   }, [location.pathname]);
 
-  useEffect(() => {
-    if (updateChecked.current) return;
-    updateChecked.current = true;
-    void checkForUpdates().then((info) => {
-      if (!info?.available) return;
-      pushToast({
-        title: `Update available · v${info.latest}`,
-        message: `You are running v${info.current}.`,
-        tone: 'info',
-        actionLabel: 'View on npm',
-        onAction: () => window.open('https://www.npmjs.com/package/inspiring-agent-mcp', '_blank', 'noopener,noreferrer'),
-      });
-    });
-  }, [pushToast]);
+  // No external request at mount: the npm check lives behind Settings → Check now.
 
   // First run: empty library + no saved flag → onboarding. Replay from Settings/Home.
   useEffect(() => {
@@ -172,7 +169,7 @@ export function App() {
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[13px]">
           {[
             ['/', 'Focus search'],
-            ['K / ⌘K', 'Command palette'],
+            ['⌘K / Ctrl+K', 'Command palette'],
             ['Ctrl/Cmd + Shift + A', 'AI assistant'],
             ['Esc', 'Close panel or palette'],
             ['?', 'This help'],

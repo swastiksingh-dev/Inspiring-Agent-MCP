@@ -22,6 +22,7 @@ const DATA_EXTENSIONS = new Set([
   '.gif',
   '.avif',
   '.mp4',
+  '.m4v',
   '.mov',
   '.webm',
   '.mkv',
@@ -53,13 +54,22 @@ function toPosix(relative: string): string {
   return relative.split(path.sep).join('/');
 }
 
+/** Home-level maintenance folders and downloaded tool binaries are never library content. */
+const EXCLUDED_DIR_NAMES = new Set(['.trash', 'tools']);
+
 async function walk(dir: string): Promise<{ dirs: string[]; files: string[] }> {
   const dirs: string[] = [];
   const files: string[] = [];
   const entries = await fs.readdir(dir, { withFileTypes: true });
   for (const entry of entries) {
     const hidden = entry.name.startsWith('.') && entry.name !== '.folder.json';
-    if (hidden || (entry.isDirectory() && entry.name.endsWith('.analysis'))) continue;
+    if (
+      hidden ||
+      EXCLUDED_DIR_NAMES.has(entry.name.toLowerCase()) ||
+      (entry.isDirectory() && entry.name.endsWith('.analysis'))
+    ) {
+      continue;
+    }
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       dirs.push(full);
@@ -123,7 +133,7 @@ export async function rescanLibrary(
         (candidate) =>
           path.dirname(candidate) === path.dirname(file) &&
           path.basename(candidate, path.extname(candidate)) === stem &&
-          DATA_EXTENSIONS.has(path.extname(candidate)),
+          DATA_EXTENSIONS.has(path.extname(candidate).toLowerCase()),
       );
       if (!dataFile) continue;
       const relativePath = toPosix(path.relative(ctx.config.homeDir, dataFile));
@@ -143,13 +153,13 @@ export async function rescanLibrary(
         whyILike: sidecar.whyILike ?? '',
         tags: sidecar.tags ?? [],
         rating: sidecar.rating ?? null,
+        // Sidecars are the portable source of truth: never drop attribution,
+        // source links or AI comments when the index is rebuilt from disk.
         sourceUrl: sidecar.sourceUrl ?? null,
         filePath: relativePath,
         status: root.inInbox ? 'inbox' : (sidecar.status ?? 'approved'),
-        // An approved item belongs to the user's library, even when an agent
-        // proposed it. Keep agent attribution only while it is in the Inbox.
-        createdBy: root.inInbox ? (sidecar.createdBy ?? 'agent') : 'user',
-        agentName: root.inInbox ? (sidecar.agentName ?? null) : null,
+        createdBy: sidecar.createdBy ?? (root.inInbox ? 'agent' : 'user'),
+        agentName: sidecar.agentName ?? null,
         agentWritten: sidecar.agentWritten ?? false,
         sizeBytes: (await fs.stat(dataFile)).size,
         width: analysis?.width ?? null,

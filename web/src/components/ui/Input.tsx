@@ -1,7 +1,11 @@
 import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react';
 
+/** Shared 2px accent focus ring (DESIGN_SYSTEM.md §5 / ACCESSIBILITY.md §2). */
+export const focusRing =
+  'focus:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg';
+
 const BASE =
-  'w-full rounded-[var(--radius-control)] border border-border bg-surface px-3 text-sm text-text placeholder:text-muted transition-colors focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent aria-[invalid=true]:border-danger';
+  `w-full rounded-[var(--radius-control)] border border-border bg-surface px-3 text-sm text-text placeholder:text-muted transition-colors ${focusRing} aria-[invalid=true]:border-danger`;
 
 export function Input({ className = '', ...rest }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={`${BASE} h-10 ${className}`} {...rest} />;

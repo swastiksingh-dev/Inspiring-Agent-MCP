@@ -135,7 +135,7 @@ export function startEventStream(qc: QueryClient): () => void {
 
   for (const type of EVENTS) {
     es.addEventListener(type, (raw) => {
-      if (paused) return;
+      // Invalidation always runs: pausing Activity must never freeze the library.
       let payload: Record<string, unknown> = {};
       try {
         const parsed: unknown = JSON.parse((raw as MessageEvent<string>).data);
@@ -144,7 +144,8 @@ export function startEventStream(qc: QueryClient): () => void {
         payload = {};
       }
       const event: ActivityEvent = { id: `${Date.now()}-${sequence++}`, type, payload, at: Date.now() };
-      for (const listener of listeners) listener(event);
+      // `paused` filters only the Activity feed listener, not query invalidation.
+      if (!paused) for (const listener of listeners) listener(event);
       invalidate(qc, type, payload);
     });
   }

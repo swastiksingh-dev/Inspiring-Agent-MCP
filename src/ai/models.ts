@@ -1,4 +1,5 @@
 import { AppError, type CoreContext } from '../types.js';
+import { assertEndpoint } from './endpoint.js';
 import { requireAi } from './settings.js';
 
 export interface AiModelInfo {
@@ -9,9 +10,11 @@ export interface AiModelInfo {
 /** Ask the configured endpoint which models it offers. No library data is sent. */
 export async function listModels(ctx: CoreContext): Promise<{ models: AiModelInfo[]; protocol: 'openai' | 'anthropic' }> {
   const { settings, key } = await requireAi(ctx);
-  const base = new URL(settings.baseUrl);
+  // Re-validate at request time: settings can be edited by another tab between
+  // the PUT and this call, and a stored value must never bypass the SSRF guard.
+  const base = new URL(assertEndpoint(settings.baseUrl, settings.allowPrivate));
   const url = new URL(`${base.pathname.replace(/\/$/, '')}/models`, base.origin).toString();
-  const headers =
+  const headers: Record<string, string> =
     settings.protocol === 'anthropic'
       ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
       : { authorization: `Bearer ${key}` };

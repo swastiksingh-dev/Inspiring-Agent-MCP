@@ -1,5 +1,6 @@
 import { ArrowRight, Sparkles } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useFolders, useItems, useSearch } from '../api/hooks.js';
 import type { ItemSummary } from '../api/client.js';
 import { ItemGrid } from '../components/ItemGrid.js';
@@ -13,13 +14,21 @@ import { useMotionPreference } from '../motion/useReducedMotion.js';
 export function HomeScreen() {
   const navigate = useNavigate();
   const reduced = useMotionPreference();
+  const [searchParams] = useSearchParams();
   const searchTerm = useUiStore((state) => state.searchTerm);
+  const setSearchTerm = useUiStore((state) => state.setSearchTerm);
   const filterType = useUiStore((state) => state.filterType);
   const minRating = useUiStore((state) => state.minRating);
   const filterTag = useUiStore((state) => state.filterTag);
   const sortBy = useUiStore((state) => state.sortBy);
   const createdByFilter = useUiStore((state) => state.createdByFilter);
   const setUploadOpen = useUiStore((state) => state.setUploadOpen);
+
+  // Deep links like /?q=launch hydrate the search state on load and refresh.
+  useEffect(() => {
+    const q = searchParams.get('q') ?? '';
+    if (q !== searchTerm) setSearchTerm(q);
+  }, [searchParams, searchTerm, setSearchTerm]);
 
   const params = {
     limit: 100,
@@ -63,7 +72,7 @@ export function HomeScreen() {
             <p className="mono-label mb-3 flex items-center gap-2 text-accent">
               <Sparkles size={13} /> Your taste library
             </p>
-            <h1 className="font-mono text-[28px] font-bold leading-10 tracking-tight text-text md:text-[32px]">
+            <h1 tabIndex={-1} className="font-mono text-[28px] font-bold leading-10 tracking-tight text-text outline-none md:text-[32px]">
               Give your AI agent taste.
             </h1>
             <p className="mt-2 max-w-xl text-sm leading-6 text-muted">

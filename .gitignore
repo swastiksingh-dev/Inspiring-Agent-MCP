@@ -5,7 +5,6 @@ web/dist/
 .playwright-mcp/
 test-results/
 playwright-report/
-/docs/
 *.db
 *.db-shm
 *.db-wal
@@ -21,3 +20,17 @@ AGENTS.md
 PRD.md
 opencode.json.example
 editor-agent/
+
+# Handoffs, screenshots and audit output are internal. Ordinary public docs
+# under docs/*.md (quickstart, clients, tools, architecture, troubleshooting,
+# release checklist) stay trackable.
+/docs/*HANDOFF.md
+/docs/screenshots/
+/docs/lighthouse-accessibility.json
+# Internal agent coordination logs — never publish or commit.
+/docs/COORDINATION.md
+/docs/COORDINATION_PHASE2.md
+# Local transient artefacts.
+*.log
+*.download-*
+.upload-*

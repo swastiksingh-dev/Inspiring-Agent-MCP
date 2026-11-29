@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Inspiring Agent MCP">
+  <rect width="64" height="64" rx="14" fill="#0B0B0C"/>
+  <g fill="#262626">
+    <circle cx="14" cy="14" r="1.6"/><circle cx="22" cy="14" r="1.6"/><circle cx="30" cy="14" r="1.6"/><circle cx="38" cy="14" r="1.6"/><circle cx="46" cy="14" r="1.6"/>
+    <circle cx="14" cy="22" r="1.6"/><circle cx="22" cy="22" r="1.6"/><circle cx="30" cy="22" r="1.6"/><circle cx="38" cy="22" r="1.6"/><circle cx="46" cy="22" r="1.6"/>
+    <circle cx="14" cy="30" r="1.6"/><circle cx="22" cy="30" r="1.6"/><circle cx="38" cy="30" r="1.6"/><circle cx="46" cy="30" r="1.6"/>
+    <circle cx="14" cy="38" r="1.6"/><circle cx="22" cy="38" r="1.6"/><circle cx="30" cy="38" r="1.6"/><circle cx="38" cy="38" r="1.6"/><circle cx="46" cy="38" r="1.6"/>
+    <circle cx="14" cy="46" r="1.6"/><circle cx="22" cy="46" r="1.6"/><circle cx="30" cy="46" r="1.6"/><circle cx="38" cy="46" r="1.6"/><circle cx="46" cy="46" r="1.6"/>
+  </g>
+  <path d="M32 17 L36 28 L47 32 L36 36 L32 47 L28 36 L17 32 L28 28 Z" fill="#E8805F"/>
+  <rect x="30" y="30" width="4" height="4" fill="#3E6FB0"/>
+</svg>

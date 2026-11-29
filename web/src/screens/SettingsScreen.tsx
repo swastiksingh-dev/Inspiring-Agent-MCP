@@ -20,7 +20,7 @@ import { AiSettingsSection } from '../components/ai/AiSettingsSection.js';
 import { StoragePicker } from '../components/StoragePicker.js';
 import { Button } from '../components/ui/Button.js';
 import { FolderPicker } from '../components/ui/FolderPicker.js';
-import { Field, Input } from '../components/ui/Input.js';
+import { Field, focusRing, Input } from '../components/ui/Input.js';
 import { Tabs, TabPanel } from '../components/ui/Tabs.js';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.js';
 import { useUiStore } from '../store.js';
@@ -83,7 +83,7 @@ export function SettingsScreen() {
   return (
     <div className="mx-auto max-w-[1000px] px-4 pb-24 pt-6 md:px-6 lg:pb-10">
       <p className="mono-label mb-2 text-accent">Preferences</p>
-      <h1 className="mb-7 font-mono text-2xl font-bold text-text">Settings & Backup</h1>
+      <h1 tabIndex={-1} className="mb-7 font-mono text-2xl font-bold text-text outline-none">Settings & Backup</h1>
 
       <section className="mb-5 rounded-card border border-border bg-surface p-5">
         <h2 className="mono-label mb-4">Library</h2>
@@ -141,7 +141,7 @@ export function SettingsScreen() {
           <label className="flex items-center gap-3 text-sm text-text">
             <input type="checkbox" checked={Boolean(s?.autoApprove)}
               onChange={(event) => void update.mutateAsync({ autoApprove: event.target.checked }).catch(toastError)}
-              className="h-4 w-4 accent-[var(--color-accent)]" />
+              className={`h-4 w-4 accent-[var(--color-accent)] ${focusRing}`} />
             Auto-approve agent saves
             <span className="font-mono text-[11px] text-warning">(off by default)</span>
           </label>
@@ -154,14 +154,14 @@ export function SettingsScreen() {
           <label className="flex items-center gap-3 text-sm text-text">
             <input type="checkbox" checked={s?.linksEnabled !== false}
               onChange={(event) => void update.mutateAsync({ linksEnabled: event.target.checked }).catch(toastError)}
-              className="h-4 w-4 accent-[var(--color-accent)]" />
+              className={`h-4 w-4 accent-[var(--color-accent)] ${focusRing}`} />
             Enable link downloads
             <span className="font-mono text-[11px] text-muted">paste a URL in the upload card</span>
           </label>
           <label className="flex items-center gap-3 text-sm text-text">
             <input type="checkbox" checked={Boolean(s?.hideAgentBadge)}
               onChange={(event) => void update.mutateAsync({ hideAgentBadge: event.target.checked }).catch(toastError)}
-              className="h-4 w-4 accent-[var(--color-accent)]" />
+              className={`h-4 w-4 accent-[var(--color-accent)] ${focusRing}`} />
             Hide the agent badge on cards
           </label>
           <div className="flex flex-wrap gap-6">
@@ -171,7 +171,7 @@ export function SettingsScreen() {
                   const theme = event.target.checked ? 'light' : 'dark';
                   void update.mutateAsync({ theme }).then(() => { document.documentElement.dataset.theme = theme; }).catch(toastError);
                 }}
-                className="h-4 w-4 accent-[var(--color-accent)]" />
+                className={`h-4 w-4 accent-[var(--color-accent)] ${focusRing}`} />
               Light theme
             </label>
             <label className="flex items-center gap-3 text-sm text-text">
@@ -180,7 +180,7 @@ export function SettingsScreen() {
                   void update.mutateAsync({ reducedMotion: event.target.checked }).catch(toastError);
                   setReducedMotion(event.target.checked);
                 }}
-                className="h-4 w-4 accent-[var(--color-accent)]" />
+                className={`h-4 w-4 accent-[var(--color-accent)] ${focusRing}`} />
               Reduced motion
             </label>
           </div>
@@ -207,9 +207,17 @@ export function SettingsScreen() {
               void checkForUpdates(true).then((info) => {
                 setUpdateInfo(info);
                 setChecking(false);
+                if (!info) {
+                  pushToast({
+                    title: 'Update check unavailable',
+                    message: 'This build only allows same-origin requests. Check npm manually if you need the latest version.',
+                    tone: 'info',
+                  });
+                  return;
+                }
                 pushToast({
-                  title: info?.available ? `Update available · v${info.latest}` : 'You are up to date',
-                  tone: info?.available ? 'info' : 'success',
+                  title: info.available ? `Update available · v${info.latest}` : 'You are up to date',
+                  tone: info.available ? 'info' : 'success',
                 });
               });
             }}

@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useUiStore } from '../store.js';
 import { api, type ListParams } from './client.js';
 
 /** One place for cache keys — SSE invalidates these, never mirrors payloads. */
@@ -168,30 +170,67 @@ export function useCreateLink() {
   });
 }
 
-export function useDeleteItemPermanently() {
+/**
+ * Honest deletion: one trash move, then a toast whose Undo action restores it.
+ * The UI never performs a second (permanent) DELETE behind the user's back.
+ */
+export function useTrashWithUndo() {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: api.deleteItemPermanently,
-    onSuccess: (_data, id) => {
-      qc.removeQueries({ queryKey: keys.item(id) });
-      qc.removeQueries({ queryKey: keys.usage(id) });
-      void qc.invalidateQueries({ queryKey: keys.items() });
-      void qc.invalidateQueries({ queryKey: keys.folders });
-      void qc.invalidateQueries({ queryKey: keys.trash });
-    },
-  });
-}
+  const pushToast = useUiStore((state) => state.pushToast);
 
-export function useDeleteFolderPermanently() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: api.deleteFolderPermanently,
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: keys.folders });
-      void qc.invalidateQueries({ queryKey: keys.items() });
-      void qc.invalidateQueries({ queryKey: keys.trash });
+  const invalidate = useCallback(() => {
+    void qc.invalidateQueries({ queryKey: keys.folders });
+    void qc.invalidateQueries({ queryKey: keys.items() });
+    void qc.invalidateQueries({ queryKey: keys.inbox });
+    void qc.invalidateQueries({ queryKey: keys.trash });
+  }, [qc]);
+
+  return useCallback(
+    async (options: {
+      kind: 'item' | 'folder';
+      id: string;
+      label: string;
+      /** The single trash call (DELETE /api/items/:id, /folders/:id or inbox reject). */
+      remove: () => Promise<unknown>;
+      /** Runs after the trash call resolves (e.g. navigate away from a deleted item). */
+      after?: () => void;
+    }) => {
+      try {
+        await options.remove();
+        if (options.kind === 'item') {
+          qc.removeQueries({ queryKey: keys.item(options.id) });
+          qc.removeQueries({ queryKey: keys.usage(options.id) });
+        }
+        invalidate();
+        options.after?.();
+        pushToast({
+          title: `Moved “${options.label}” to Trash`,
+          message: 'Nothing was permanently deleted. You can undo this.',
+          tone: 'info',
+          actionLabel: 'Undo',
+          onAction: () => {
+            void api
+              .restoreTrash(options.kind, options.id)
+              .then(() => {
+                invalidate();
+                pushToast({ title: `Restored “${options.label}”`, tone: 'success' });
+              })
+              .catch((error: Error) =>
+                pushToast({ title: 'Could not undo', message: error.message, tone: 'error' }),
+              );
+          },
+        });
+      } catch (error) {
+        pushToast({
+          title: 'Could not move to Trash',
+          message: (error as Error).message,
+          tone: 'error',
+        });
+        throw error;
+      }
     },
-  });
+    [invalidate, pushToast, qc],
+  );
 }
 
 export function useRetryAnalysis() {
@@ -290,6 +329,12 @@ export const useRemoveBoardItem = (id: string) =>
   useBoardMutation((itemId: string) => api.removeBoardItem(id, itemId), id);
 export const useReorderBoard = (id: string) =>
   useBoardMutation((itemIds: string[]) => api.reorderBoard(id, itemIds), id);
+/** Persists an inline moodboard note (REST request — see docs/COORDINATION.md). */
+export const useUpdateBoardItemNote = (id: string) =>
+  useBoardMutation(
+    (input: { itemId: string; note: string }) => api.updateBoardItemNote(id, input.itemId, input.note),
+    id,
+  );
 
 export const useUsage = (id?: string) =>
   useQuery({ queryKey: keys.usage(id ?? ''), queryFn: () => api.getUsage(id ?? ''), enabled: Boolean(id) });

@@ -30,6 +30,7 @@ import { EditProposalCard } from './ai/EditProposalCard.js';
 import { McqCard } from './ai/McqCard.js';
 import { PlanCard } from './ai/PlanCard.js';
 import { Button } from './ui/Button.js';
+import { focusRing } from './ui/Input.js';
 
 interface Entry {
   id: string;
@@ -604,7 +605,7 @@ export function AiChatPanel() {
                       void send(draft);
                     }
                   }}
-                  className="max-h-32 min-h-[44px] flex-1 resize-none bg-transparent text-[13px] leading-5 text-text placeholder:text-muted focus:outline-none"
+                  className={`max-h-32 min-h-[44px] flex-1 resize-none bg-transparent text-[13px] leading-5 text-text placeholder:text-muted ${focusRing}`}
                 />
                 <div className="relative">
                   {busy ? (

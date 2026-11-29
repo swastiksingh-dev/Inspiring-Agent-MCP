@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import * as repoNamespace from '../db/repos.js';
 import {
   getJobByItemId,
   getItemFilePathAndType,
@@ -12,10 +13,30 @@ import type { CoreContext, Item } from '../types.js';
 import { analyzeAudio } from './audio.js';
 import { analyzeImage } from './image.js';
 import { analyzePdf } from './pdf.js';
-import { analyzeVideo } from './video.js';
+import { analyzeVideo, type AnalysisProgress } from './video.js';
 
 const BACKOFF_MS = [5_000, 30_000];
 const MAX_ATTEMPTS = 3;
+const PROGRESS_THROTTLE_MS = 1_000;
+
+/** Actionable, bounded message for the item's `analysis_error` field. */
+function describeError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  const firstLine = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find(Boolean);
+  return (firstLine || 'Unknown analysis error.').slice(0, 400);
+}
+
+/**
+ * Agent 5 owns the bulk item-reset SQL. Until `resetRunningItemAnalysis` lands
+ * in db/repos.ts, start() uses typed repos calls instead of raw SQL here.
+ */
+type ResetRunningItems = (db: CoreContext['db']) => void;
+const resetRunningItems = (
+  repoNamespace as unknown as { resetRunningItemAnalysis?: ResetRunningItems }
+).resetRunningItemAnalysis;
 
 /** Single FIFO worker with persisted jobs, retries and crash recovery (FR-ANALYSIS-05). */
 export class AnalysisQueue {
@@ -23,6 +44,7 @@ export class AnalysisQueue {
   private stopped = true;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private readonly ctx: CoreContext;
+  private readonly lastProgress = new Map<string, number>();
 
   constructor(ctx: CoreContext) {
     this.ctx = ctx;
@@ -30,10 +52,15 @@ export class AnalysisQueue {
 
   start(): void {
     this.stopped = false;
+    const runningJobs = listJobsByStatus(this.ctx.db, 'running');
     resetRunningJobs(this.ctx.db);
-    this.ctx.db
-      .prepare("UPDATE items SET analysis_status = 'pending' WHERE analysis_status = 'running'")
-      .run();
+    if (resetRunningItems) {
+      resetRunningItems(this.ctx.db);
+    } else {
+      for (const job of runningJobs) {
+        updateItemRow(this.ctx.db, job.itemId, { analysisStatus: 'pending', analysisError: null });
+      }
+    }
     this.schedule(0);
   }
 
@@ -69,6 +96,7 @@ export class AnalysisQueue {
     if (job.status === 'running') throw new Error('Analysis is already running for this item.');
     updateJob(this.ctx.db, job.id, { status: 'pending', attempts: 0, lastError: null });
     updateItemRow(this.ctx.db, itemId, { analysisStatus: 'pending', analysisError: null });
+    this.lastProgress.delete(job.id);
     this.schedule(0);
     return { jobId: job.id };
   }
@@ -89,13 +117,41 @@ export class AnalysisQueue {
     throw new Error('Analysis queue did not become idle in time.');
   }
 
+  /** At most one progress event per job per second; terminal events are always sent. */
+  private emitProgress(
+    itemId: string,
+    jobId: string,
+    stage: string,
+    percent: number,
+    detail?: string,
+    force = false,
+  ): void {
+    const now = Date.now();
+    const previous = this.lastProgress.get(jobId) ?? 0;
+    if (!force && now - previous < PROGRESS_THROTTLE_MS) return;
+    this.lastProgress.set(jobId, now);
+    this.ctx.events.emit('analysis.progress', {
+      id: itemId,
+      jobId,
+      stage,
+      percent,
+      ...(detail ? { detail } : {}),
+    });
+  }
+
   private schedule(delayMs: number): void {
-    if (this.processing || this.timer) return;
+    if (this.processing || this.timer || this.stopped) return;
     this.timer = setTimeout(() => {
       this.timer = null;
       void this.process();
     }, delayMs);
     this.timer.unref?.();
+  }
+
+  /** Put an interrupted job back in the queue so a restart can resume it. */
+  private requeue(jobId: string, itemId: string): void {
+    updateJob(this.ctx.db, jobId, { status: 'pending' });
+    updateItemRow(this.ctx.db, itemId, { analysisStatus: 'pending', analysisError: null });
   }
 
   private async process(): Promise<void> {
@@ -106,36 +162,62 @@ export class AnalysisQueue {
     updateJob(this.ctx.db, next.id, { status: 'running', attempts: next.attempts + 1 });
     updateItemRow(this.ctx.db, next.itemId, { analysisStatus: 'running', analysisError: null });
     this.ctx.events.emit('analysis.started', { id: next.itemId, jobId: next.id, kind: next.kind });
+    this.emitProgress(next.itemId, next.id, 'queued', 0, undefined, true);
+    const onProgress: AnalysisProgress = (stage, percent, detail) =>
+      this.emitProgress(next.itemId, next.id, stage, percent, detail);
     try {
       const item = getItemFilePathAndType(this.ctx.db, next.itemId);
       if (!item?.filePath) throw new Error('Item has no file to analyse.');
-      if (this.stopped) return;
+      if (this.stopped) {
+        this.requeue(next.id, next.itemId);
+        return;
+      }
       switch (next.kind) {
         case 'video': {
           // Sound is measured first so the visual pass can choose frames that
           // line up with audio peaks. A broken audio track never blocks video.
           const audio = await analyzeAudio(this.ctx, next.itemId, item.filePath).catch(() => null);
-          await analyzeVideo(this.ctx, next.itemId, item.filePath, audio);
+          this.emitProgress(next.itemId, next.id, 'audio', 15);
+          await analyzeVideo(this.ctx, next.itemId, item.filePath, audio, onProgress);
           break;
         }
         case 'image':
         case 'gif':
+          onProgress('image', 10);
           await analyzeImage(this.ctx, next.itemId, item.filePath, next.kind);
           break;
         case 'pdf':
+          onProgress('pdf', 10);
           await analyzePdf(this.ctx, next.itemId, item.filePath);
           break;
         default:
           updateItemRow(this.ctx.db, next.itemId, { analysisStatus: 'done' });
       }
+      if (this.stopped) {
+        this.requeue(next.id, next.itemId);
+        return;
+      }
       updateJob(this.ctx.db, next.id, { status: 'done', lastError: null });
+      this.emitProgress(next.itemId, next.id, 'done', 100, undefined, true);
       this.ctx.events.emit('analysis.completed', { id: next.itemId, jobId: next.id });
+      this.lastProgress.delete(next.id);
     } catch (error) {
-      if (this.stopped) return;
-      const message = error instanceof Error ? error.message : String(error);
+      if (this.stopped) {
+        this.requeue(next.id, next.itemId);
+        return;
+      }
+      const message = describeError(error);
       const attempts = next.attempts + 1;
       if (attempts < MAX_ATTEMPTS) {
         updateJob(this.ctx.db, next.id, { status: 'pending', lastError: message });
+        this.emitProgress(
+          next.itemId,
+          next.id,
+          'retry',
+          Math.round((attempts / MAX_ATTEMPTS) * 100),
+          message,
+          true,
+        );
         this.ctx.events.emit('analysis.progress', {
           id: next.itemId,
           jobId: next.id,
@@ -148,6 +230,7 @@ export class AnalysisQueue {
       updateJob(this.ctx.db, next.id, { status: 'failed', lastError: message });
       updateItemRow(this.ctx.db, next.itemId, { analysisStatus: 'failed', analysisError: message });
       this.ctx.events.emit('analysis.failed', { id: next.itemId, jobId: next.id, error: message });
+      this.lastProgress.delete(next.id);
     } finally {
       this.processing = false;
     }

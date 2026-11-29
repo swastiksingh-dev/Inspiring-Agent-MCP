@@ -1,0 +1,58 @@
+name: Feature request
+description: Suggest a capability or improvement, with a check against the project's v1 non-goals.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Inspiring Agent MCP is local-first and deliberately small in scope. Before
+        proposing a feature, please check the v1 non-goals in `PRD.md` §2 and
+        `.agents/PROJECT_BRIEF.md` §6 (no built-in AI descriptions, semantic
+        search, cloud sync, accounts/multi-user, audio-only features, font or
+        palette libraries, browser extension or tray app).
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the real workflow or pain point, not just the feature itself.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: What should change? Mention any new dependency, network call or permission impact.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: non-goal
+    attributes:
+      label: Is this request a PRD v1 non-goal?
+      description: If yes, it belongs on the roadmap rather than in v1. Explain below why it should be reconsidered.
+      options:
+        - "No"
+        - "Yes - please explain below"
+        - "Not sure"
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Can the existing MCP tools or settings already cover this?
+
+  - type: dropdown
+    id: privacy
+    attributes:
+      label: Would this add an external network call or account requirement?
+      options:
+        - "No"
+        - "Yes - only when the user explicitly triggers it"
+        - "Yes - automatically (likely out of scope)"
+    validations:
+      required: true

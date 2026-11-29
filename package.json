@@ -12,11 +12,19 @@
   },
   "files": [
     "dist/",
-    "skills/",
-    "assets/",
     "web/dist/",
-    "web/public/assets/github-banner.png",
-    "LICENSE"
+    "web/public/assets/screenshots/",
+    "skills/bundled/",
+    "assets/fonts/",
+    "assets/brand/",
+    "docs/*.md",
+    "!docs/COMPACT_HANDOFF.md",
+    "!docs/EDITING_HANDOFF.md",
+    "!docs/COORDINATION.md",
+    "!docs/COORDINATION_PHASE2.md",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build": "npm run build:backend && npm run build:web",

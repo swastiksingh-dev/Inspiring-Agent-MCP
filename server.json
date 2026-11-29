@@ -1,0 +1,93 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.CHANGE-ME/inspiring-agent-mcp",
+  "title": "Inspiring Agent MCP",
+  "description": "Local-first taste library for AI agents, exposed over MCP with 29 tools, 3 resources and a prompt.",
+  "version": "1.0.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "inspiring-agent-mcp",
+      "version": "1.0.0",
+      "runtimeHint": "npx",
+      "runtimeArguments": [
+        {
+          "type": "positional",
+          "value": "-y",
+          "valueHint": "npx-skip-install-prompt",
+          "description": "Let npx run the package without an install prompt"
+        }
+      ],
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "named",
+          "name": "--stdio",
+          "description": "Run the stdio bridge; it connects to or starts the local server on port 4747"
+        }
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "http://127.0.0.1:4747/mcp"
+    }
+  ],
+  "_meta": {
+    "io.modelcontextprotocol.registry/publisher-provided": {
+      "tool": "manual",
+      "version": "1.0.0",
+      "surface": {
+        "stdioCommand": "npx -y inspiring-agent-mcp --stdio",
+        "httpEndpoint": "http://127.0.0.1:4747/mcp",
+        "toolCount": 29,
+        "tools": [
+          "get_taste_profile",
+          "list_folders",
+          "get_folder",
+          "list_items",
+          "search_items",
+          "get_item",
+          "get_item_image",
+          "get_item_audio",
+          "get_moodboard",
+          "list_moodboards",
+          "get_random_inspiration",
+          "save_item",
+          "update_item",
+          "log_usage",
+          "create_folder",
+          "list_skills",
+          "get_skill",
+          "get_edit_plan",
+          "get_assets",
+          "get_audio_assets",
+          "sound_ready",
+          "sound_make",
+          "sound_kit",
+          "sound_measure",
+          "sound_timeline",
+          "sound_profile",
+          "sound_critique",
+          "get_motion",
+          "check_my_edit"
+        ],
+        "resourceCount": 3,
+        "resources": [
+          "inspiring://taste",
+          "inspiring://folder/{path}/taste",
+          "inspiring://moodboard/{id}"
+        ],
+        "promptCount": 1,
+        "prompts": [
+          "use_my_taste"
+        ],
+        "note": "Single-user local server bound to 127.0.0.1. The HTTP endpoint is not publicly accessible."
+      }
+    }
+  }
+}

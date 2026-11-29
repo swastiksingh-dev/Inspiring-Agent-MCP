@@ -1,7 +1,7 @@
 import { ArrowLeft, Clipboard, FolderHeart, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import type { ItemSummary } from '../api/client.js';
+import { api, type ItemSummary } from '../api/client.js';
 import {
   useAddBoardItem,
   useBoard,
@@ -10,9 +10,10 @@ import {
   useItems,
   useRemoveBoardItem,
   useReorderBoard,
+  useUpdateBoardItemNote,
 } from '../api/hooks.js';
 import { Button } from '../components/ui/Button.js';
-import { Input } from '../components/ui/Input.js';
+import { focusRing, Input } from '../components/ui/Input.js';
 import { Dialog } from '../components/ui/Dialog.js';
 import { EmptyState } from '../components/ui/EmptyState.js';
 import { Thumb } from '../components/ui/Thumb.js';
@@ -36,7 +37,7 @@ function BoardList() {
       <div className="mb-6 flex items-end justify-between gap-4">
         <div>
           <p className="mono-label mb-2 text-accent">Projects</p>
-          <h1 className="font-mono text-2xl font-bold text-text">Moodboards</h1>
+          <h1 tabIndex={-1} className="font-mono text-2xl font-bold text-text outline-none">Moodboards</h1>
           <p className="mt-1 text-[13px] text-muted">Group references for a project and let your agent fetch them in one call.</p>
         </div>
         <Button variant="primary" size="sm" onClick={() => setOpen(true)}><Plus size={15} /> New moodboard</Button>
@@ -76,13 +77,89 @@ function BoardCanvas({ id }: { id: string }) {
   const add = useAddBoardItem(id);
   const remove = useRemoveBoardItem(id);
   const reorder = useReorderBoard(id);
+  const updateNote = useUpdateBoardItemNote(id);
   const navigate = useNavigate();
   const pushToast = useUiStore((state) => state.pushToast);
   const [adding, setAdding] = useState(false);
   const [draggedOver, setDraggedOver] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState('');
 
   const members = board.data?.items ?? [];
   const available = (items.data?.items ?? []).filter((item) => !members.some((member) => member.itemId === item.id));
+
+  const saveNote = async (itemId: string) => {
+    const note = noteDraft.trim();
+    setEditingId(null);
+    const previous = members.find((member) => member.itemId === itemId)?.note ?? '';
+    if (note === previous) return;
+    try {
+      await updateNote.mutateAsync({ itemId, note });
+    } catch (error) {
+      pushToast({ title: 'Could not save note', message: (error as Error).message, tone: 'error' });
+    }
+  };
+
+  /** Copy a real, structured prompt — not just a confirmation toast. */
+  const copyPrompt = async () => {
+    const current = board.data;
+    if (!current) return;
+    const details = await Promise.all(
+      current.items.map((member) => api.getItem(member.itemId).catch(() => null)),
+    );
+    const folderIds = [
+      ...new Set(details.map((detail) => detail?.folderId).filter((value): value is string => Boolean(value))),
+    ];
+    const tasteBlocks = await Promise.all(
+      folderIds.map(async (folderId) => {
+        try {
+          return `### Folder ${folderId}\n${(await api.getTaste(folderId)).content.trim()}`;
+        } catch {
+          return '';
+        }
+      }),
+    );
+    const rules = tasteBlocks.filter(Boolean);
+    const palette = [...new Set(details.flatMap((detail) => detail?.dominantColors ?? []))];
+    const pacing = details.map((detail, index) => {
+      const member = current.items[index];
+      if (!detail) return `- ${member?.itemId ?? 'unknown'} — metadata unavailable`;
+      const duration = detail.durationSec ? `${detail.durationSec.toFixed(1)}s` : 'duration unknown';
+      const bpm = detail.audio?.estimatedBpm ? ` · estimated BPM ${detail.audio.estimatedBpm}` : '';
+      const summary = detail.audio?.summary ? ` — ${detail.audio.summary}` : '';
+      return `- ${detail.title} (${member.itemId}): ${duration}${bpm}${summary}`;
+    });
+    const references = current.items.map((member, index) => {
+      const detail = details[index];
+      return `- ${member.itemId} — ${member.title ?? 'untitled'}${member.note ? ` — note: ${member.note}` : ''}${detail?.description ? ` — ${detail.description}` : ''}`;
+    });
+    const prompt = [
+      `Create work for the moodboard “${current.name}” (${current.description || 'no description'}).`,
+      '',
+      'First call get_taste_profile, then get_moodboard with the id below, then get_item for every reference ID. Follow the folder taste rules exactly.',
+      `Moodboard id: ${current.id}`,
+      '',
+      '## Folder taste rules',
+      ...(rules.length > 0 ? rules : ['- No folder taste rules recorded yet — ask the user before inventing a style.']),
+      '',
+      '## References (use these exact IDs)',
+      ...(references.length > 0 ? references : ['- This board is empty.']),
+      '',
+      '## Palette (hex, derived from the references)',
+      ...(palette.length > 0 ? palette.map((color) => `- ${color}`) : ['- No dominant colours analysed yet.']),
+      '',
+      '## Pacing notes (deterministic analysis; BPM is an estimate)',
+      ...(pacing.length > 0 ? pacing : ['- No timed references on this board.']),
+      '',
+      'Match the palette and pacing, keep the ending quiet, and show me a plain-language plan before you build.',
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(prompt);
+      pushToast({ title: 'Prompt copied', message: 'Paste it into your agent.', tone: 'success' });
+    } catch (error) {
+      pushToast({ title: 'Could not copy prompt', message: (error as Error).message, tone: 'error' });
+    }
+  };
 
   const move = (index: number, direction: -1 | 1) => {
     const target = index + direction;
@@ -99,12 +176,12 @@ function BoardCanvas({ id }: { id: string }) {
       </button>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-mono text-2xl font-bold text-text">{board.data?.name ?? 'Loading…'}</h1>
+          <h1 tabIndex={-1} className="font-mono text-2xl font-bold text-text outline-none">{board.data?.name ?? 'Loading…'}</h1>
           <p className="mt-1 text-[13px] text-muted">{board.data?.description || 'No description.'}</p>
         </div>
         <div className="flex gap-2">
           <Button size="sm" variant="secondary" onClick={() => setAdding(true)}><Plus size={14} /> Add references</Button>
-          <Button size="sm" variant="primary" onClick={() => void pushToast({ title: 'Prompt copied', message: 'Paste it into your agent.', tone: 'success' })}>
+          <Button size="sm" variant="primary" onClick={() => void copyPrompt()}>
             <Clipboard size={14} /> Copy agent prompt
           </Button>
         </div>
@@ -148,7 +225,36 @@ function BoardCanvas({ id }: { id: string }) {
               className={`group rounded-card border bg-surface p-3 ${draggedOver ? 'border-accent' : 'border-border'}`}>
               <Thumb path={member.thumbnailPath} alt={member.title ?? 'Reference'} fallbackLabel={member.type ?? 'item'} className="aspect-video w-full rounded-thumb object-cover" />
               <p className="mt-2 truncate font-mono text-[13px] text-text">{member.title ?? member.itemId.slice(0, 8)}</p>
-              <p className="mt-1 line-clamp-2 text-[12px] text-muted">{member.note || 'No note.'}</p>
+              {editingId === member.itemId ? (
+                <textarea
+                  autoFocus
+                  rows={3}
+                  aria-label={`Note for ${member.title ?? member.itemId}`}
+                  value={noteDraft}
+                  onChange={(event) => setNoteDraft(event.target.value)}
+                  onBlur={() => void saveNote(member.itemId)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') setEditingId(null);
+                    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                      event.preventDefault();
+                      void saveNote(member.itemId);
+                    }
+                  }}
+                  className={`mt-2 w-full rounded-control border border-border bg-bg p-2 text-[12px] text-text ${focusRing}`}
+                />
+              ) : (
+                <button
+                  type="button"
+                  aria-label={`Edit note for ${member.title ?? member.itemId}`}
+                  onClick={() => {
+                    setEditingId(member.itemId);
+                    setNoteDraft(member.note ?? '');
+                  }}
+                  className="mt-1 line-clamp-2 text-left text-[12px] text-muted hover:text-text"
+                >
+                  {member.note || 'Add a note…'}
+                </button>
+              )}
               <div className="mt-2 flex gap-1">
                 <Button size="sm" variant="ghost" iconOnly aria-label="Move earlier" disabled={index === 0} onClick={() => move(index, -1)}>↑</Button>
                 <Button size="sm" variant="ghost" iconOnly aria-label="Move later" disabled={index === members.length - 1} onClick={() => move(index, 1)}>↓</Button>

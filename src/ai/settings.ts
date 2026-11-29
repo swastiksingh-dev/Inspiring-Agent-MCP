@@ -1,51 +1,15 @@
 import { getSettings, putSetting } from '../db/repos.js';
 import { AppError, type AiSettings, type CoreContext } from '../types.js';
+import { assertEndpoint } from './endpoint.js';
 import { maskSecret, readSecret, saveSecret } from './secrets.js';
 
-const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+// Kept as a re-export so existing imports from settings.ts keep working.
+export { assertEndpoint } from './endpoint.js';
 
-function isPrivate(host: string): boolean {
-  const bare = host.replace(/^\[|\]$/g, '');
-  if (LOOPBACK.has(host) || LOOPBACK.has(bare)) return false;
-  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(bare);
-  if (ipv4) {
-    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
-    return a === 10 || a === 169 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
-  }
-  return /^(fc|fd|fe)[0-9a-f]/i.test(bare);
-}
-
-/** Validate a user-supplied endpoint. Never call an arbitrary internal host. */
-export function assertEndpoint(raw: string, allowPrivate: boolean): string {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new AppError('VALIDATION_ERROR', 400, 'Enter a full endpoint URL, e.g. https://api.example.com/v1.');
-  }
-  if (!['http:', 'https:'].includes(url.protocol)) {
-    throw new AppError('VALIDATION_ERROR', 400, 'Only http and https endpoints are supported.');
-  }
-  if (url.username || url.password) {
-    throw new AppError('VALIDATION_ERROR', 400, 'Do not put credentials in the endpoint URL. Use the API key field.');
-  }
-  const host = url.hostname.toLowerCase();
-  if (url.protocol === 'http:' && !LOOPBACK.has(host)) {
-    throw new AppError('VALIDATION_ERROR', 400, 'Plain http is only allowed for local endpoints (localhost or 127.0.0.1). Use https for remote endpoints.');
-  }
-  if (isPrivate(host) && !allowPrivate) {
-    throw new AppError(
-      'VALIDATION_ERROR',
-      400,
-      'Private network endpoints are blocked. Enable "Allow local/private endpoint" in Settings if this is your own server.',
-    );
-  }
-  return raw.replace(/\/+$/, '');
-}
-
-export async function getAiSettings(ctx: CoreContext): Promise<AiSettings> {
+export async function getAiSettings(ctx: CoreContext, resolvedKey?: string | null): Promise<AiSettings> {
   const settings = getSettings(ctx.db, ctx.config.homeDir);
-  const key = await readSecret(ctx.config.homeDir).catch(() => null);
+  // A chat turn resolves the key once and passes it in; never decrypt twice.
+  const key = resolvedKey !== undefined ? resolvedKey : await readSecret(ctx.config.homeDir).catch(() => null);
   return {
     protocol: settings.aiProtocol,
     baseUrl: settings.aiBaseUrl,
@@ -75,7 +39,8 @@ export interface AiSettingsPatch {
 }
 
 export async function putAiSettings(ctx: CoreContext, patch: AiSettingsPatch): Promise<AiSettings> {
-  const current = await getAiSettings(ctx);
+  const currentKey = await readSecret(ctx.config.homeDir).catch(() => null);
+  const current = await getAiSettings(ctx, currentKey);
   const protocol = patch.protocol ?? current.protocol;
   if (protocol !== 'openai' && protocol !== 'anthropic') {
     throw new AppError('VALIDATION_ERROR', 400, 'Protocol must be openai or anthropic.');
@@ -116,21 +81,26 @@ export async function putAiSettings(ctx: CoreContext, patch: AiSettingsPatch): P
     }
     await saveSecret(ctx.config.homeDir, patch.apiKey.trim());
   }
-  return getAiSettings(ctx);
+  return getAiSettings(ctx, patch.apiKey !== undefined ? patch.apiKey.trim() : currentKey);
 }
 
+/**
+ * Resolve the key ONCE per turn and carry it in the returned context.
+ * The settings object only ever sees the already-resolved value, so a chat
+ * turn never pays for a second PowerShell/DPAPI round trip.
+ */
 export async function requireAi(ctx: CoreContext): Promise<{ settings: AiSettings; key: string }> {
-  const settings = await getAiSettings(ctx);
+  const key = await readSecret(ctx.config.homeDir).catch(() => null);
+  if (!key) {
+    throw new AppError('VALIDATION_ERROR', 400, 'The saved API key could not be read. Re-enter it in Settings.');
+  }
+  const settings = await getAiSettings(ctx, key);
   if (!settings.configured) {
     throw new AppError(
       'VALIDATION_ERROR',
       400,
       'AI is not configured. Open Settings → AI Connection and add an endpoint, model and API key.',
     );
-  }
-  const key = await readSecret(ctx.config.homeDir);
-  if (!key) {
-    throw new AppError('VALIDATION_ERROR', 400, 'The saved API key could not be read. Re-enter it in Settings.');
   }
   return { settings, key };
 }

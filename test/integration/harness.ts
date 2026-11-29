@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import pino from 'pino';
@@ -23,6 +24,19 @@ export interface Harness {
   close(): Promise<void>;
 }
 
+/** Reserve an ephemeral loopback port before createApp() snapshots it for MCP Host validation. */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const address = probe.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
 export async function createHarness(
   overrides: { uploadLimitBytes?: number } = {},
 ): Promise<Harness> {
@@ -36,6 +50,7 @@ export async function createHarness(
     logLevel: 'silent',
     ...overrides,
   };
+  config.port = await freePort();
   await ensureSkeleton(config);
   const db = openDb(homeDir);
   const events = new EventHub();
@@ -43,11 +58,10 @@ export async function createHarness(
   const queue = new AnalysisQueue(ctx);
   const deps: AppDeps = { config, db, ctx, queue, events, logger: pino({ level: 'silent' }) };
   const app = createApp(deps);
-  await app.listen({ host: '127.0.0.1', port: 0 });
+  await app.listen({ host: '127.0.0.1', port: config.port });
   queue.start();
   const address = app.server.address();
-  const port = typeof address === 'object' && address ? address.port : 4747;
-  config.port = port;
+  const port = typeof address === 'object' && address ? address.port : config.port;
   const url = `http://127.0.0.1:${port}`;
 
   const client = new Client({ name: 'integration-agent', version: '1.0.0' });
@@ -70,10 +84,32 @@ export async function createHarness(
       queue.stop();
       await app.close();
       events.close();
-      db.close();
+      // A library move re-points deps.db/ctx.db at a new handle; close that
+      // one first so Windows can release the new index.db for cleanup.
+      try {
+        if (deps.db !== db) deps.db.close();
+      } catch {
+        // Already closed by the move helper.
+      }
+      try {
+        db.close();
+      } catch {
+        // Already closed by the move helper.
+      }
       if (previousPointerDir === undefined) delete process.env.INSPIRING_AGENT_POINTER_DIR;
       else process.env.INSPIRING_AGENT_POINTER_DIR = previousPointerDir;
-      await fs.rm(homeDir, { recursive: true, force: true });
+      // Windows can briefly keep a just-written media file locked (EBUSY/EPERM)
+      // while libvips/sharp releases it. Retry with backoff before giving up.
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        try {
+          await fs.rm(homeDir, { recursive: true, force: true });
+          return;
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          if (!['EBUSY', 'EPERM'].includes(code ?? '') || attempt === 9) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+        }
+      }
     },
   };
 }

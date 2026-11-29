@@ -11,6 +11,7 @@ import {
   removeBoardItem,
   reorderBoardItems,
   updateBoard,
+  updateMoodboardItemNote,
 } from '../db/repos.js';
 import { AppError, type CoreContext, type Moodboard } from '../types.js';
 
@@ -91,6 +92,30 @@ export function addItemToBoard(ctx: CoreContext, boardId: string, itemId: string
 export function removeItemFromBoard(ctx: CoreContext, boardId: string, itemId: string): void {
   removeBoardItem(ctx.db, boardId, itemId);
   ctx.events.emit('moodboard.changed', { id: boardId });
+}
+
+/** Edit the note attached to one item on a board (bounded, plain text). */
+export function setBoardItemNote(
+  ctx: CoreContext,
+  boardId: string,
+  itemId: string,
+  note: string,
+): { ok: true; note: string } {
+  if (!getBoard(ctx.db, boardId)) throw boardNotFound(boardId);
+  if (typeof note !== 'string') {
+    throw new AppError('VALIDATION_ERROR', 400, 'note must be a string.');
+  }
+  const clean = note.slice(0, 4000);
+  if (!boardItemExists(ctx.db, boardId, itemId)) {
+    throw new AppError(
+      'NOT_FOUND',
+      404,
+      `Item '${itemId}' is not on moodboard '${boardId}'. Use get_moodboard to see its items.`,
+    );
+  }
+  updateMoodboardItemNote(ctx.db, boardId, itemId, clean);
+  ctx.events.emit('moodboard.changed', { id: boardId, itemId });
+  return { ok: true, note: clean };
 }
 
 export function reorderBoard(ctx: CoreContext, boardId: string, itemIds: string[]): void {

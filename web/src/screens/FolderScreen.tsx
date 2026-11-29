@@ -1,16 +1,16 @@
 import { useQueries } from '@tanstack/react-query';
 import { ChevronRight, FolderHeart, FolderPlus, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, type ItemSummary } from '../api/client.js';
 import {
   useBreadcrumbs,
   useCreateFolder,
-  useDeleteFolderPermanently,
   useFolders,
   useItems,
   usePatchFolder,
+  useTrashWithUndo,
 } from '../api/hooks.js';
 import { Breadcrumbs } from '../components/Breadcrumbs.js';
 import { ItemGrid } from '../components/ItemGrid.js';
@@ -29,7 +29,7 @@ export function FolderScreen() {
   const breadcrumbs = useBreadcrumbs(id);
   const create = useCreateFolder();
   const patch = usePatchFolder();
-  const remove = useDeleteFolderPermanently();
+  const trashWithUndo = useTrashWithUndo();
   const pushToast = useUiStore((state) => state.pushToast);
   const setUploadOpen = useUiStore((state) => state.setUploadOpen);
   const filterType = useUiStore((state) => state.filterType);
@@ -37,7 +37,23 @@ export function FolderScreen() {
   const filterTag = useUiStore((state) => state.filterTag);
   const sortBy = useUiStore((state) => state.sortBy);
   const createdByFilter = useUiStore((state) => state.createdByFilter);
-  const [includeSub, setIncludeSub] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [includeSub, setIncludeSub] = useState(() =>
+    /^(1|true)$/i.test(searchParams.get('includeSubfolders') ?? ''),
+  );
+
+  // Deep links can carry `?includeSubfolders=1`; reflect them on refresh.
+  useEffect(() => {
+    setIncludeSub(/^(1|true)$/i.test(searchParams.get('includeSubfolders') ?? ''));
+  }, [searchParams]);
+
+  const toggleIncludeSub = (next: boolean) => {
+    setIncludeSub(next);
+    const params = new URLSearchParams(searchParams);
+    if (next) params.set('includeSubfolders', '1');
+    else params.delete('includeSubfolders');
+    setSearchParams(params, { replace: true });
+  };
   const [tasteOpen, setTasteOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState('');
@@ -66,6 +82,9 @@ export function FolderScreen() {
     ...(minRating ? { minRating } : {}),
     ...(filterTag ? { tag: filterTag } : {}),
     ...(createdByFilter ? { createdBy: createdByFilter } : {}),
+    // REST param requested from Agent 7. The descendant merge below is kept as
+    // a fallback until the endpoint understands `includeSubfolders`.
+    ...(includeSub ? { includeSubfolders: true } : {}),
     sort: sortBy === 'agentFirst' ? ('newest' as const) : sortBy,
   };
   const own = useItems({ ...params, folderId: id });
@@ -73,11 +92,20 @@ export function FolderScreen() {
     queries: descendantIds.map((folderId) => ({
       queryKey: ['items', { ...params, folderId }],
       queryFn: () => api.listItems({ ...params, folderId }),
+      enabled: includeSub,
     })),
   });
   const items = useMemo<ItemSummary[]>(() => {
     const merged = [...(own.data?.items ?? [])];
-    for (const query of subQueries) merged.push(...(query.data?.items ?? []));
+    // Once the REST param lands, `own` already contains descendants — dedupe.
+    const seen = new Set(merged.map((item) => item.id));
+    for (const query of subQueries) {
+      for (const item of query.data?.items ?? []) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        merged.push(item);
+      }
+    }
     return merged.sort((a, b) => {
       if (sortBy === 'agentFirst') {
         const agentDiff = Number(b.createdBy === 'agent') - Number(a.createdBy === 'agent');
@@ -91,7 +119,7 @@ export function FolderScreen() {
   if (!folder && !folders.isLoading) {
     return (
       <div className="p-8">
-        <h1 className="font-mono text-xl">Folder not found.</h1>
+        <h1 tabIndex={-1} className="font-mono text-xl outline-none">Folder not found.</h1>
         <Button className="mt-4" onClick={() => navigate('/')}>Back to library</Button>
       </div>
     );
@@ -131,7 +159,7 @@ export function FolderScreen() {
                 className="font-mono text-xl"
               />
             ) : (
-              <h1 className="truncate font-mono text-2xl font-bold text-text">
+              <h1 tabIndex={-1} className="truncate font-mono text-2xl font-bold text-text outline-none">
                 {folder?.emoji ? `${folder.emoji} ` : ''}{folder?.name ?? 'Loading…'}
               </h1>
             )}
@@ -205,7 +233,7 @@ export function FolderScreen() {
 
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-mono text-lg font-semibold text-text">References</h2>
-          <Chip onClick={() => setIncludeSub((value) => !value)} active={includeSub}>
+          <Chip onClick={() => toggleIncludeSub(!includeSub)} active={includeSub}>
             Include subfolders
           </Chip>
         </div>
@@ -223,9 +251,17 @@ export function FolderScreen() {
       <Sheet open={tasteOpen && Boolean(folder)} onOpenChange={setTasteOpen} title={`Taste · ${folder?.name ?? ''}`} description="What your agent should know about references here.">
         {folder ? <div className="p-4"><TasteEditor folder={folder} /></div> : null}
       </Sheet>
-      <ConfirmDialog open={deleting} onOpenChange={setDeleting} title="Delete this folder permanently?"
-        description="The folder, its files and metadata are removed from disk. This cannot be undone." danger confirmLabel="Delete permanently"
-        onConfirm={async () => { await remove.mutateAsync(id); navigate('/'); }} />
+      <ConfirmDialog open={deleting} onOpenChange={setDeleting} title="Move this folder to Trash?"
+        description="The folder and its references move to Trash — nothing is deleted yet. Undo from the toast or restore it in Settings." danger confirmLabel="Move to Trash"
+        onConfirm={async () => {
+          await trashWithUndo({
+            kind: 'folder',
+            id,
+            label: folder?.name ?? 'folder',
+            remove: () => api.deleteFolder(id),
+            after: () => navigate('/'),
+          });
+        }} />
     </div>
   );
 }

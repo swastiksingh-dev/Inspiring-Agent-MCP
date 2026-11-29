@@ -18,6 +18,8 @@ export interface FontAsset {
 }
 
 const FONT_DIR = fileURLToPath(new URL('../../assets/fonts/', import.meta.url));
+/** Portable path written into CSS and results — relative to a project root, never this host's disk. */
+const PORTABLE_FONT_DIR = 'assets/fonts';
 
 interface Definition {
   family: string;
@@ -80,28 +82,45 @@ export async function listFonts(query = ''): Promise<FontAsset[]> {
   for (const definition of DEFINITIONS) {
     const files: string[] = [];
     const weights: number[] = [];
+    const familySlug = slug(definition.family);
     for (const weight of [400, 500, 600, 700]) {
-      const file = path.join(FONT_DIR, `${slug(definition.family)}-${weight}.woff2`);
+      const fileName = `${familySlug}-${weight}.woff2`;
+      const file = path.join(FONT_DIR, fileName);
       try {
         await fs.access(file);
-        files.push(file);
-        weights.push(weight);
       } catch {
-        // A missing weight is skipped, not fatal.
+        // A missing bundled file is a packaging error, not a reason to hide a font.
+        throw new AppError(
+          'INTERNAL',
+          500,
+          `Bundled font file is missing: ${PORTABLE_FONT_DIR}/${fileName} (${definition.family} ${weight}). Restore the font bundle before requesting fonts.`,
+        );
       }
+      files.push(file);
+      weights.push(weight);
     }
-    if (files.length === 0) continue;
+    const licenseName = `${familySlug}-LICENSE.txt`;
+    try {
+      await fs.access(path.join(FONT_DIR, licenseName));
+    } catch {
+      throw new AppError(
+        'INTERNAL',
+        500,
+        `Bundled font licence is missing: ${PORTABLE_FONT_DIR}/${licenseName} (${definition.family}). Restore the font bundle before requesting fonts.`,
+      );
+    }
     result.push({
       ...definition,
       weights,
+      // `files` are real local paths so a human can copy them; CSS/ licence use portable paths.
       files,
-      css: files
+      css: weights
         .map(
-          (file, index) =>
-            `@font-face { font-family: '${definition.family}'; font-style: normal; font-weight: ${weights[index]}; src: url('${file}') format('woff2'); font-display: swap; }`,
+          (weight) =>
+            `@font-face { font-family: '${definition.family}'; font-style: normal; font-weight: ${weight}; src: url('./${PORTABLE_FONT_DIR}/${familySlug}-${weight}.woff2') format('woff2'); font-display: swap; }`,
         )
         .join('\n'),
-      licensePath: path.join(FONT_DIR, `${slug(definition.family)}-LICENSE.txt`),
+      licensePath: `${PORTABLE_FONT_DIR}/${licenseName}`,
     });
   }
   if (!needle) return result;

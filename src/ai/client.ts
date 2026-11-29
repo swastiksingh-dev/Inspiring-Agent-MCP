@@ -25,6 +25,14 @@ export type ChatEvent =
 
 type Emitter = (event: ChatEvent) => void;
 
+/**
+ * Browser history stores tool calls as chips on the assistant entry but does
+ * not persist the matching tool result. Strict providers reject a tool_use /
+ * tool_call with no result, so we reconstruct a neutral result in that case.
+ */
+const PLACEHOLDER_RESULT =
+  'The result from this tool call is no longer in the chat history. Call the library tools again if you need it.';
+
 function toNormalized(message: AiChatMessage): NormalizedMessage | null {
   if (message.role === 'assistant') {
     return { role: 'assistant', content: message.content, toolCalls: message.toolCalls };
@@ -126,38 +134,115 @@ async function contextMessages(ctx: CoreContext, allowImages: boolean, context: 
   return output;
 }
 
+/** Every assistant tool call must be followed by its result before the next request. */
+function reconcileToolResults(messages: NormalizedMessage[]): NormalizedMessage[] {
+  const out: NormalizedMessage[] = [];
+  for (let i = 0; i < messages.length; i += 1) {
+    const message = messages[i];
+    out.push(message);
+    if (message.role !== 'assistant' || !message.toolCalls?.length) continue;
+    const present = new Set<string>();
+    for (let j = i + 1; j < messages.length; j += 1) {
+      const next = messages[j];
+      if (next.role !== 'tool') break;
+      present.add(next.id);
+    }
+    for (const call of message.toolCalls) {
+      if (!present.has(call.id)) {
+        out.push({ role: 'tool', id: call.id, name: call.name, content: PLACEHOLDER_RESULT });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The answer to ask_question belongs to the matching tool call, not to a new
+ * orphan tool message. If the call is no longer in the history, send it as
+ * ordinary user text instead — strict providers reject orphan tool results.
+ */
+function injectAnswer(
+  messages: NormalizedMessage[],
+  answer: ChatInput['answer'],
+): NormalizedMessage[] {
+  if (!answer) return messages;
+  const content = `The user chose: ${answer.values.join(', ')}`;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i];
+    if (message.role === 'tool' && message.id === answer.questionId) {
+      return messages.map((item, index) => (index === i ? { ...item, content } : item));
+    }
+  }
+  return [...messages, { role: 'user', content }];
+}
+
+interface MessageUnit {
+  items: NormalizedMessage[];
+}
+
+/** Keep an assistant tool-call message and all of its tool results together. */
+function toUnits(messages: NormalizedMessage[]): MessageUnit[] {
+  const units: MessageUnit[] = [];
+  for (let i = 0; i < messages.length; i += 1) {
+    const message = messages[i];
+    if (message.role === 'assistant' && message.toolCalls?.length) {
+      const items: NormalizedMessage[] = [message];
+      while (i + 1 < messages.length && messages[i + 1].role === 'tool') {
+        items.push(messages[i + 1]);
+        i += 1;
+      }
+      units.push({ items });
+    } else {
+      units.push({ items: [message] });
+    }
+  }
+  return units;
+}
+
+/** Auto-compact without ever splitting a tool-call/tool-result pair. */
+function compactMessages(
+  full: NormalizedMessage[],
+  maxContextMessages: number,
+  emit: Emitter,
+): NormalizedMessage[] {
+  const tooLarge = JSON.stringify(full).length > 60_000;
+  const limit = tooLarge ? Math.max(4, Math.floor(maxContextMessages / 2)) : maxContextMessages;
+  if (full.length <= limit && !tooLarge) return full;
+  const units = toUnits(full);
+  const head = units[0]?.items ?? [];
+  const tail: MessageUnit[] = [];
+  let count = head.length;
+  for (let i = units.length - 1; i >= 1; i -= 1) {
+    const size = units[i].items.length;
+    if (count + size > limit) break;
+    tail.unshift(units[i]);
+    count += size;
+  }
+  const omitted = full.length - count;
+  if (omitted <= 0) return full;
+  emit({ type: 'compacted', omitted });
+  return [
+    ...head,
+    {
+      role: 'user',
+      content: `[Auto-compact: ${omitted} earlier messages were omitted to keep this run focused and cheap. Ask the user if you need them.]`,
+    },
+    ...tail.flatMap((unit) => unit.items),
+  ];
+}
+
 /** One chat turn: stream tokens, execute read tools, stop at the first user-facing interaction. */
 export async function runChat(ctx: CoreContext, input: ChatInput, emit: Emitter): Promise<void> {
+  // requireAi resolves the key exactly once and carries it in this turn context.
   const { settings, key } = await requireAi(ctx);
-  const full: NormalizedMessage[] = [
+  const full: NormalizedMessage[] = reconcileToolResults([
     ...(await contextMessages(ctx, settings.supportsImages, input.context)),
     ...input.messages.map(toNormalized).filter((m): m is NormalizedMessage => m !== null),
-  ];
-  let messages = full;
-  if (
-    settings.autoCompact &&
-    (full.length > settings.maxContextMessages || JSON.stringify(full).length > 60_000)
-  ) {
-    const tail = full.slice(-settings.maxContextMessages);
-    const omitted = full.length - tail.length;
-    messages = [
-      ...(full[0] ? [full[0]] : []),
-      {
-        role: 'user',
-        content: `[Auto-compact: ${omitted} earlier messages were omitted to keep this run focused and cheap. Ask the user if you need them.]`,
-      },
-      ...tail,
-    ];
-    emit({ type: 'compacted', omitted });
-  }
-  if (input.answer) {
-    messages.push({
-      role: 'tool',
-      id: input.answer.questionId,
-      name: 'ask_question',
-      content: `The user chose: ${input.answer.values.join(', ')}`,
-    });
-  }
+  ]);
+  const withAnswer = injectAnswer(full, input.answer);
+  const messages = settings.autoCompact
+    ? compactMessages(withAnswer, settings.maxContextMessages, emit)
+    : withAnswer;
 
   const MAX_TURNS = settings.agentSteps;
   for (let turn = 0; turn < MAX_TURNS; turn += 1) {
@@ -171,6 +256,7 @@ export async function runChat(ctx: CoreContext, input: ChatInput, emit: Emitter)
         model: settings.model,
         key,
         messages,
+        allowPrivate: settings.allowPrivate,
         tools: TOOLS,
         maxTokens: 4096,
         timeoutMs: settings.timeoutMs,
@@ -200,6 +286,7 @@ export async function runChat(ctx: CoreContext, input: ChatInput, emit: Emitter)
     messages.push({ role: 'assistant', content: text, toolCalls: calls });
 
     let interactive = false;
+    const results: NormalizedMessage[] = [];
     for (const call of calls) {
       emit({ type: 'tool_done', name: call.name, id: call.id, input: call.input });
       const result = await executeTool(ctx, { id: call.id, name: call.name, input: call.input }, settings.supportsImages);
@@ -212,17 +299,18 @@ export async function runChat(ctx: CoreContext, input: ChatInput, emit: Emitter)
       } else if (result.interactive?.type === 'edit' && result.interactive.proposal) {
         emit({ type: 'edit', proposal: result.interactive.proposal });
         interactive = true;
-      } else if (result.images?.length) {
-        messages.push({ role: 'user', content: result.content, images: result.images });
-      } else {
-        messages.push({
-          role: 'tool',
-          id: call.id,
-          name: call.name,
-          content: result.content,
-        });
       }
+      // Every call gets a result, including interactive ones: an assistant
+      // tool_calls/tool_use turn must never end without its results.
+      results.push({
+        role: 'tool',
+        id: call.id,
+        name: call.name,
+        content: result.content,
+        ...(result.images?.length ? { images: result.images } : {}),
+      });
     }
+    messages.push(...results);
     if (interactive) {
       emit({ type: 'done', stopReason: 'awaiting_answer' });
       return;
@@ -242,6 +330,7 @@ export async function testConnection(ctx: CoreContext): Promise<{ ok: true; mode
       model: settings.model,
       key,
       messages: [{ role: 'user', content: 'Reply with exactly: OK' }],
+      allowPrivate: settings.allowPrivate,
       tools: [],
       maxTokens: 512,
       timeoutMs: settings.timeoutMs,

@@ -2,34 +2,77 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError, z } from 'zod';
 import { AppError } from '../types.js';
 
-const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+const FIXED_PORT = 4747;
 
-function hostnameOf(value: string | undefined): string {
-  if (!value) return 'unknown';
+interface Authority {
+  hostname: string;
+  port: string | null;
+}
+
+/** Parse a Host header ("localhost:4747", "[::1]:4747", bare "localhost"). */
+function parseHost(raw: string): Authority | null {
   try {
-    // Host is "localhost:4747"; Origin is a full URL. Normalise both.
-    return new URL(value.includes('://') ? value : `http://${value}`).hostname;
+    const url = new URL(`http://${raw}`);
+    if (url.username || url.password || url.pathname !== '/' || url.search || url.hash) return null;
+    return { hostname: url.hostname, port: url.port || null };
   } catch {
-    return 'unknown';
+    return null;
   }
 }
 
-/** Reject non-loopback Host/Origin — DNS rebinding + drive-by defence (SECURITY.md §1). */
-export function installGuards(app: FastifyInstance): void {
+function isLoopback(hostname: string): boolean {
+  return LOOPBACK_HOSTS.has(hostname.toLowerCase());
+}
+
+/**
+ * Only the server's own port is accepted. A missing port is the bare loopback
+ * form used by the internal stdio bridge and local CLI tools.
+ */
+function portAllowed(port: string | null, configuredPort: number): boolean {
+  if (port === null) return true;
+  const value = Number(port);
+  return Number.isInteger(value) && (value === FIXED_PORT || value === configuredPort);
+}
+
+function originAllowed(raw: string, configuredPort: number): boolean {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+    if (url.username || url.password || url.pathname !== '/' || url.search || url.hash) return false;
+    return isLoopback(url.hostname) && portAllowed(url.port || null, configuredPort);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Reject non-loopback or wrong-port Host/Origin — DNS rebinding and drive-by
+ * defence (SECURITY.md §1). The port is read at request time because the test
+ * harness listens on an ephemeral port and updates `config.port`; production is
+ * always 4747.
+ */
+export function installGuards(app: FastifyInstance, configuredPort: () => number): void {
   app.addHook('onRequest', async (request: FastifyRequest, reply: FastifyReply) => {
-    const host = request.headers.host ?? '';
-    const hostName = hostnameOf(host);
-    if (!LOOPBACK.has(hostName)) {
+    const host = parseHost(request.headers.host ?? '');
+    const port = configuredPort();
+    if (!host || !isLoopback(host.hostname) || !portAllowed(host.port, port)) {
       return reply.code(403).send({
-        error: { code: 'FORBIDDEN', message: 'This server only accepts requests from localhost.' },
+        error: {
+          code: 'FORBIDDEN',
+          message: 'This server only accepts loopback requests on its own port (4747).',
+        },
       });
     }
-    const origin = request.headers.origin;
-    if (origin) {
-      const originName = hostnameOf(origin);
-      if (!LOOPBACK.has(originName)) {
+    const originHeader = request.headers.origin;
+    if (originHeader !== undefined) {
+      const origins = Array.isArray(originHeader) ? originHeader : [originHeader];
+      if (origins.some((origin) => !originAllowed(origin, port))) {
         return reply.code(403).send({
-          error: { code: 'FORBIDDEN', message: 'Cross-origin requests are not allowed.' },
+          error: {
+            code: 'FORBIDDEN',
+            message: 'Cross-origin requests are not allowed. Use the local dashboard.',
+          },
         });
       }
     }
@@ -92,8 +135,8 @@ export function installGuards(app: FastifyInstance): void {
   );
 }
 
-/** Parse a list's limit/offset with documented bounds (default 20, max 100). */
+/** Parse a list's limit/offset: default 20, values above 100 are clamped, not rejected. */
 export const paginationSchema = z.object({
-  limit: z.coerce.number().int().min(1).max(100).default(20),
+  limit: z.coerce.number().int().min(1).default(20).transform((value) => Math.min(value, 100)),
   offset: z.coerce.number().int().min(0).default(0),
 });

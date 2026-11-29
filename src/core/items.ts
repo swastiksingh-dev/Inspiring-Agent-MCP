@@ -209,6 +209,10 @@ function toSummary(item: Item): ItemSummary {
 
 export interface ItemQueryFilters {
   folderId?: string | null;
+  /** Exact display path; combine with includeSubfolders for a subtree. */
+  folderPath?: string;
+  /** Recursive folder filtering (`folder_path = ? OR folder_path LIKE ? || '/%'`). */
+  includeSubfolders?: boolean;
   type?: Item['type'];
   tag?: string;
   minRating?: number;

@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { useInbox } from '../api/hooks.js';
 import { useUiStore } from '../store.js';
 import { Button } from './ui/Button.js';
+import { focusRing } from './ui/Input.js';
 import { Tooltip } from './ui/Tooltip.js';
 
 const TYPES = ['video', 'image', 'gif', 'pdf', 'note', 'link'] as const;
@@ -41,6 +42,11 @@ export function Topbar({ folderId }: { folderId?: string }) {
   const setAiPanelOpen = useUiStore((state) => state.setAiPanelOpen);
   const [showFilters, setShowFilters] = useState(false);
   const filterRef = useRef<HTMLDivElement>(null);
+
+  // The search box reflects a hydrated `?q=` value as well as typed submissions.
+  useEffect(() => {
+    setDraft(searchTerm);
+  }, [searchTerm]);
 
   useEffect(() => {
     if (!showFilters) return;
@@ -93,7 +99,7 @@ export function Topbar({ folderId }: { folderId?: string }) {
           }}
           placeholder="Search your library…"
           aria-label="Search library"
-          className="h-9 w-full rounded-[var(--radius-control)] border border-border bg-surface pl-9 pr-12 text-sm text-text placeholder:text-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+          className={`h-9 w-full rounded-[var(--radius-control)] border border-border bg-surface pl-9 pr-12 text-sm text-text placeholder:text-muted ${focusRing}`}
         />
         <kbd className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-border bg-raised px-1.5 py-0.5 font-mono text-[10px] text-muted md:block">
           /
@@ -117,7 +123,7 @@ export function Topbar({ folderId }: { folderId?: string }) {
             <DropdownMenu.Content
               align="end"
               sideOffset={8}
-              className="z-50 min-w-[190px] rounded-[var(--radius-control)] border border-[#3A3A3C] bg-[#08080A] p-1 shadow-[0_24px_70px_rgba(0,0,0,0.85)]"
+              className="z-50 min-w-[190px] rounded-[var(--radius-control)] border border-border bg-raised p-1 shadow-2xl"
             >
               <DropdownMenu.Label className="px-2 py-1.5 font-mono text-[11px] uppercase tracking-wider text-muted">
                 Sort by
@@ -224,7 +230,7 @@ export function Topbar({ folderId }: { folderId?: string }) {
       {showFilters ? (
         <div
           ref={filterRef}
-          className="fixed right-3 top-14 z-40 w-72 rounded-[var(--radius-card)] border border-[#3A3A3C] bg-[#050506] p-3 shadow-[0_24px_70px_rgba(0,0,0,0.85)]"
+          className="fixed right-3 top-14 z-40 w-72 rounded-[var(--radius-card)] border border-border bg-surface p-3 shadow-2xl"
         >
           <p className="mono-label mb-2">Type</p>
           <div className="flex flex-wrap gap-1">
@@ -292,7 +298,7 @@ export function Topbar({ folderId }: { folderId?: string }) {
             onChange={(event) => setFilterTag(event.target.value)}
             placeholder="tag name"
             aria-label="Filter by tag"
-            className="h-8 w-full rounded-[var(--radius-control)] border border-border bg-surface px-2 text-[13px] text-text"
+            className={`h-8 w-full rounded-[var(--radius-control)] border border-border bg-surface px-2 text-[13px] text-text ${focusRing}`}
           />
           <p className="mono-label mb-2 mt-4">Sort by</p>
           <div className="grid grid-cols-2 gap-1">

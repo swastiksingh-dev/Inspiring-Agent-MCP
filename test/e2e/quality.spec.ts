@@ -1,0 +1,180 @@
+/// <reference lib="dom" />
+import { expect, test } from '@playwright/test';
+import path from 'node:path';
+import { createInboxItem } from './helpers.js';
+
+const suffix = Date.now().toString(36);
+const fixture = path.resolve('test/fixtures/sample.jpg');
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('iam-onboarded', '1'));
+});
+
+async function createFolder(page: import('@playwright/test').Page, name: string): Promise<void> {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Create folder' }).click();
+  const input = page.getByRole('textbox', { name: 'New folder name' });
+  await input.fill(name);
+  await input.press('Enter');
+  await expect(page.getByRole('link', { name: new RegExp(name) })).toBeVisible({ timeout: 10_000 });
+}
+
+async function uploadThroughUi(page: import('@playwright/test').Page): Promise<void> {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Upload', exact: true }).first().click();
+  await expect(page.getByRole('dialog', { name: 'Upload references' })).toBeVisible();
+  await page.getByTestId('upload-input').setInputFiles(fixture);
+  await page.getByRole('button', { name: /Upload 1 file/ }).click();
+  await expect(page.getByText(/reference added/).first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+}
+
+test('trash-first folder delete and restore from Settings', async ({ page }) => {
+  const name = `Trash me ${suffix}`;
+  await createFolder(page, name);
+  await page.getByRole('link', { name: new RegExp(name) }).first().click();
+  await page.getByRole('button', { name: /Actions for/ }).first().click();
+  await page.getByRole('menuitem', { name: 'Delete folder' }).click();
+  const confirm = page.getByRole('dialog', { name: /Move this folder to Trash/ });
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole('button', { name: 'Move to Trash' }).click();
+  await expect(page.getByRole('link', { name: new RegExp(name) })).toHaveCount(0);
+
+  await page.goto('/settings');
+  const entry = page.locator('div').filter({ hasText: name }).filter({ hasText: 'folder' }).last();
+  await expect(entry.getByRole('button', { name: 'Restore' })).toBeVisible({ timeout: 10_000 });
+  await entry.getByRole('button', { name: 'Restore' }).click();
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: new RegExp(name) })).toBeVisible({ timeout: 10_000 });
+});
+
+test('moodboard prompt copy and item notes', async ({ page }) => {
+  await uploadThroughUi(page);
+  await page.goto('/moodboards');
+  await page.getByRole('button', { name: 'New moodboard' }).click();
+  await page.getByRole('textbox', { name: 'Moodboard name' }).fill(`Board ${suffix}`);
+  await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
+  await page.getByRole('heading', { name: `Board ${suffix}` }).waitFor();
+
+  await page.getByRole('button', { name: 'Add references' }).click();
+  const choices = page.getByRole('dialog', { name: 'Add references' }).locator('button');
+  await expect(choices.first()).toBeVisible({ timeout: 10_000 });
+  await choices.first().click();
+  await expect(page.getByText(/Add a note|No note/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Copy agent prompt' }).click();
+  await expect(page.getByText('Prompt copied')).toBeVisible();
+
+  // Notes are edited in-place; blur/Ctrl+Enter saves through the REST PATCH.
+  const edit = page.getByRole('button', { name: /^Edit note for/ }).first();
+  if (await edit.count()) {
+    await edit.click();
+    const note = page.getByRole('textbox', { name: /^Note for/ }).first();
+    await note.fill(`E2E note ${suffix}`);
+    await note.press('Tab');
+    await page.reload();
+    await expect(page.getByText(`E2E note ${suffix}`)).toBeVisible();
+  } else {
+    test.info().annotations.push({
+      type: 'gap',
+      description: 'Moodboard item notes have no edit control in the current UI.',
+    });
+  }
+});
+
+test('Inbox J/K navigation is distinct from Ctrl+K palette', async ({ page }) => {
+  await createInboxItem(`First ${suffix}`);
+  await createInboxItem(`Second ${suffix}`);
+  await page.goto('/inbox');
+  // The e2e server is shared across tests, so scope to the two items created
+  // here instead of assuming an empty Inbox.
+  const items = page.locator('ul[aria-label="Inbox items"] li > div').filter({ hasText: suffix });
+  await expect(items).toHaveCount(2, { timeout: 10_000 });
+
+  const activeTitle = async (): Promise<string | null> =>
+    page
+      .locator('ul[aria-label="Inbox items"] li > div[class*="border-accent"]')
+      .filter({ hasText: suffix })
+      .first()
+      .textContent();
+
+  expect(await activeTitle()).toContain('First');
+  await page.locator('body').click({ position: { x: 5, y: 400 } });
+  await page.keyboard.press('j');
+  expect(await activeTitle()).toContain('Second');
+  // Plain J/K must not steal the global palette shortcut.
+  await expect(page.getByRole('dialog', { name: 'Command palette' })).toHaveCount(0);
+  await page.keyboard.press('k');
+  expect(await activeTitle()).toContain('First');
+
+  await page.keyboard.press('Control+k');
+  await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Command palette' })).toHaveCount(0);
+});
+
+test.describe('reduced motion', () => {
+  test.use({ reducedMotion: 'reduce' });
+
+  test('prefers-reduced-motion sets the reduced data attribute', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduced');
+  });
+});
+
+test('in-app reduced-motion toggle persists across reload', async ({ page }) => {
+  await page.goto('/settings');
+  const toggle = page.getByLabel('Reduced motion');
+  await toggle.check();
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduced');
+  await page.reload();
+  await expect(page.getByLabel('Reduced motion')).toBeChecked();
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduced');
+  // The checkbox follows server settings; allow the mutation/refetch to land.
+  await page.getByLabel('Reduced motion').click();
+  await expect(page.getByLabel('Reduced motion')).not.toBeChecked({ timeout: 10_000 });
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'full', { timeout: 10_000 });
+});
+
+test('shell has no horizontal overflow at 390, 768, 1440 and 1920 widths', async ({ page }) => {
+  for (const width of [390, 768, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow, `horizontal overflow at ${width}px`).toBeLessThanOrEqual(1);
+    const mobileNav = page.getByRole('navigation', { name: 'Mobile navigation' });
+    // The bottom nav is hidden only from lg (1024px) upward.
+    if (width === 390 || width === 768) await expect(mobileNav).toBeVisible();
+    else await expect(mobileNav).toBeHidden();
+  }
+});
+
+test.describe('mobile item detail', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('detail screen is readable without horizontal scrolling', async ({ page }) => {
+    await uploadThroughUi(page);
+    const items = (await (await page.request.get('/api/items?limit=1')).json()) as {
+      items: Array<{ id: string }>;
+    };
+    expect(items.items.length).toBeGreaterThan(0);
+    await page.goto(`/item/${items.items[0]!.id}`);
+    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
+
+  test.skip('swipe-down closes the mobile detail sheet', async ({ page }) => {
+    // The detail screen is currently a full page at every width; a sheet with
+    // swipe-down-to-close is not implemented. Kept as a specification marker.
+    await page.goto('/');
+  });
+});
+
+// A Lighthouse accessibility run is not available in this repo: neither
+// `lighthouse` nor `@axe-core/playwright` is installed. No score is claimed.

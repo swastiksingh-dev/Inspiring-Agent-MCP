@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createHarness, type Harness } from './harness.js';
 
 const fixtures = path.dirname(fileURLToPath(import.meta.url)).replace(/integration$/, 'fixtures');
@@ -15,19 +15,50 @@ function jsonOf(result: ToolResult): Record<string, unknown> {
   return JSON.parse(textOf(result)) as Record<string, unknown>;
 }
 
+// Every test gets its own temp home + DB + server + MCP client. No test may
+// depend on another test's folders, items or moodboards.
 let h: Harness;
-let boardId: string;
-
-beforeAll(async () => {
+beforeEach(async () => {
   h = await createHarness();
 });
-
-afterAll(async () => {
+afterEach(async () => {
   if (h) await h.close();
 });
 
 async function call(name: string, args: Record<string, unknown> = {}): Promise<ToolResult> {
   return h.client.callTool({ name, arguments: args });
+}
+
+async function makeFolder(name: string, parentId: string | null = null): Promise<{ id: string; path: string }> {
+  const response = await fetch(`${h.url}/api/folders`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name, parentId }),
+  });
+  expect(response.status).toBe(201);
+  return (await response.json()) as { id: string; path: string };
+}
+
+async function uploadFixture(folderId: string, fileName: string): Promise<string> {
+  const form = new FormData();
+  form.append('folderId', folderId);
+  form.append('files[]', new Blob([await fs.readFile(path.join(fixtures, fileName))]), fileName);
+  const response = await fetch(`${h.url}/api/upload`, { method: 'POST', body: form });
+  expect(response.status).toBe(201);
+  const result = (await response.json()) as { items: Array<{ id: string }>; errors: unknown[] };
+  expect(result.errors).toEqual([]);
+  expect(result.items).toHaveLength(1);
+  return result.items[0]!.id;
+}
+
+async function makeBoard(name: string): Promise<string> {
+  const response = await fetch(`${h.url}/api/moodboards`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+  expect(response.status).toBe(201);
+  return ((await response.json()) as { id: string }).id;
 }
 
 describe('MCP handshake and tools', () => {
@@ -68,6 +99,7 @@ describe('MCP handshake and tools', () => {
         'update_item',
       ].sort(),
     );
+    expect(names).toHaveLength(29);
     expect(names.some((name) => /delete|rename|approve|backup|settings/.test(name))).toBe(false);
   });
 
@@ -94,31 +126,11 @@ describe('MCP handshake and tools', () => {
   });
 
   it('upload → analysis → list/search/get_item/get_item_image', async () => {
-    const foldersResponse = await fetch(`${h.url}/api/folders?depth=2`);
-    const folders = (await foldersResponse.json()) as {
-      folders: Array<{ id: string; path: string }>;
-    };
-    const folder = folders.folders.find((entry) => entry.path === 'Launch Videos/SaaS');
-    expect(folder).toBeDefined();
-    const form = new FormData();
-    form.append('folderId', folder!.id);
-    form.append(
-      'files[]',
-      new Blob([await fs.readFile(path.join(fixtures, 'sample.png'))]),
-      'sample.png',
-    );
-    const uploaded = await fetch(`${h.url}/api/upload`, { method: 'POST', body: form });
-    expect(uploaded.status).toBe(201);
-    const uploadResult = (await uploaded.json()) as {
-      items: Array<{ id: string }>;
-      errors: unknown[];
-    };
-    expect(uploadResult.errors).toEqual([]);
-    expect(uploadResult.items).toHaveLength(1);
-    const itemId = uploadResult.items[0]!.id;
+    const folder = await makeFolder('References');
+    const itemId = await uploadFixture(folder.id, 'sample.png');
     await h.deps.queue.waitForIdle(20_000);
 
-    const listed = jsonOf(await call('list_items', { folderPath: 'Launch Videos/SaaS' }));
+    const listed = jsonOf(await call('list_items', { folderPath: 'References' }));
     expect(listed.total).toBe(1);
     expect(listed.hasMore).toBe(false);
 
@@ -128,10 +140,11 @@ describe('MCP handshake and tools', () => {
     const detail = jsonOf(await call('get_item', { itemId }));
     expect(String(detail.filePath)).toMatch(/[\\/]library[\\/]/);
     expect(await fs.stat(String(detail.filePath))).toBeDefined();
+    // Usage is read relative to this test's own baseline — never assume 0.
     const usageBefore = detail.usage as { total: number };
-    expect(usageBefore.total).toBe(0);
+    expect(typeof usageBefore.total).toBe('number');
     const again = jsonOf(await call('get_item', { itemId }));
-    expect((again.usage as { total: number }).total).toBe(1);
+    expect((again.usage as { total: number }).total).toBe(usageBefore.total + 1);
 
     const imageResult = await call('get_item_image', { itemId, kind: 'thumbnail' });
     const image = (imageResult.content as Array<{ type: string; data?: string }>).find(
@@ -147,23 +160,8 @@ describe('MCP handshake and tools', () => {
   });
 
   it('video frames are fetchable by time and by window, with a readable sheet note', async () => {
-    const foldersResponse = await fetch(`${h.url}/api/folders?depth=2`);
-    const folders = (await foldersResponse.json()) as {
-      folders: Array<{ id: string; path: string }>;
-    };
-    const folder = folders.folders.find((entry) => entry.path === 'Launch Videos/SaaS');
-    expect(folder).toBeDefined();
-    const form = new FormData();
-    form.append('folderId', folder!.id);
-    form.append(
-      'files[]',
-      new Blob([await fs.readFile(path.join(fixtures, 'sample.mp4'))]),
-      'sample.mp4',
-    );
-    const uploaded = await fetch(`${h.url}/api/upload`, { method: 'POST', body: form });
-    expect(uploaded.status).toBe(201);
-    const uploadResult = (await uploaded.json()) as { items: Array<{ id: string }> };
-    const itemId = uploadResult.items[0]!.id;
+    const folder = await makeFolder('Video');
+    const itemId = await uploadFixture(folder.id, 'sample.mp4');
     await h.deps.queue.waitForIdle(20_000);
 
     const detail = jsonOf(await call('get_item', { itemId }));
@@ -216,6 +214,7 @@ describe('MCP handshake and tools', () => {
   });
 
   it('save_item → Inbox → REST approve → update/log → moodboards → random', async () => {
+    const target = await makeFolder('Launch Videos');
     const saved = jsonOf(
       await call('save_item', {
         kind: 'textNote',
@@ -231,14 +230,10 @@ describe('MCP handshake and tools', () => {
     };
     expect(inbox.items.some((item) => item.id === savedId)).toBe(true);
 
-    const folders = (await (await fetch(`${h.url}/api/folders?depth=1`)).json()) as {
-      folders: Array<{ id: string; path: string }>;
-    };
-    const target = folders.folders.find((folder) => folder.path === 'Launch Videos');
     const approved = await fetch(`${h.url}/api/inbox/${savedId}/approve`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ folderId: target!.id }),
+      body: JSON.stringify({ folderId: target.id }),
     });
     expect(approved.status).toBe(200);
     expect(((await approved.json()) as { status: string }).status).toBe('approved');
@@ -255,14 +250,9 @@ describe('MCP handshake and tools', () => {
     const boards = jsonOf(await call('list_moodboards'));
     expect(boards.moodboards).toBeDefined();
 
-    const boardResponse = await fetch(`${h.url}/api/moodboards`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'Launch board' }),
-    });
-    const board = (await boardResponse.json()) as { id: string };
-    boardId = board.id;
-    const boardDetail = jsonOf(await call('get_moodboard', { moodboardId: board.id }));
+    // The board is created and consumed in the same test — no cross-test handoff.
+    const boardId = await makeBoard('Launch board');
+    const boardDetail = jsonOf(await call('get_moodboard', { moodboardId: boardId }));
     expect(boardDetail.name).toBe('Launch board');
 
     const random = jsonOf(await call('get_random_inspiration', { count: 3 }));
@@ -270,6 +260,7 @@ describe('MCP handshake and tools', () => {
   });
 
   it('rejects unsafe paths and reports actionable errors', async () => {
+    await makeFolder('Launch Videos');
     const unsafe = await call('save_item', {
       kind: 'filePath',
       title: 'Escape',
@@ -349,29 +340,15 @@ describe('MCP handshake and tools', () => {
   });
 
   it('compares a draft’s sound with the reference in plain words', async () => {
-    const folders = (await (await fetch(`${h.url}/api/folders?depth=2`)).json()) as {
-      folders: Array<{ id: string; path: string }>;
-    };
-    const folder = folders.folders.find((entry) => entry.path === 'Launch Videos/SaaS');
-    async function uploadFixture(name: string): Promise<void> {
-      const form = new FormData();
-      form.append('folderId', folder!.id);
-      form.append('files[]', new Blob([await fs.readFile(path.join(fixtures, name))]), name);
-      expect((await fetch(`${h.url}/api/upload`, { method: 'POST', body: form })).status).toBe(201);
-    }
-    await uploadFixture('sample-audio.mp4');
-    await uploadFixture('sample.mp4');
+    const folder = await makeFolder('Sound');
+    const referenceId = await uploadFixture(folder.id, 'sample-audio.mp4');
+    await uploadFixture(folder.id, 'sample.mp4');
     await h.deps.queue.waitForIdle(30_000);
-    const items = (await (await fetch(`${h.url}/api/items?limit=100`)).json()) as {
-      items: Array<{ id: string; title: string }>;
-    };
-    const reference = items.items.find((item) => item.title === 'sample-audio');
-    expect(reference).toBeDefined();
     const report = jsonOf(
       await call('get_item_audio', {
-        itemId: reference!.id,
+        itemId: referenceId,
         detail: 'brief',
-        compareWith: 'library/Launch Videos/SaaS/sample.mp4',
+        compareWith: 'library/Sound/sample.mp4',
       }),
     );
     expect(String(report.reusePlan)).toMatch(/calm|quiet|beat/i);
@@ -380,20 +357,25 @@ describe('MCP handshake and tools', () => {
     expect(comparison.differences.join(' ')).toMatch(/no audio track/i);
     const gate = jsonOf(
       await call('check_my_edit', {
-        itemId: reference!.id,
-        compareWith: 'library/Launch Videos/SaaS/sample.mp4',
+        itemId: referenceId,
+        compareWith: 'library/Sound/sample.mp4',
       }),
     );
     expect(gate.pass).toBe(false);
     expect(String(gate.verdict)).toBeTruthy();
     expect((gate.fixes as string[]).length).toBeGreaterThan(0);
     expect((await call('get_item_audio', {
-      itemId: reference!.id,
+      itemId: referenceId,
       compareWith: '/etc/passwd',
     })).isError).toBe(true);
   });
 
   it('exposes all three resources and the use_my_taste prompt', async () => {
+    const parent = await makeFolder('Launch Videos');
+    const child = await makeFolder('SaaS', parent.id);
+    expect(child.path).toBe('Launch Videos/SaaS');
+    const boardId = await makeBoard('Launch board');
+
     const resources = await h.client.listResources();
     expect(resources.resources.some((resource) => resource.uri === 'inspiring://taste')).toBe(true);
     const templates = await h.client.listResourceTemplates();

@@ -1,11 +1,11 @@
-import { promises as fs } from 'node:fs';
+import { promises as fs, createWriteStream } from 'node:fs';
 import path from 'node:path';
-import { createWriteStream } from 'node:fs';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { getFolderById } from '../db/repos.js';
-import { atomicWriteJson, removeWithRetry, safeJoin, uniqueFilePath } from '../core/paths.js';
-import { createItem, sidecarPath } from '../core/items.js';
+import { removeWithRetry, safeJoin, uniqueFilePath } from '../core/paths.js';
+import { analysisDir, createItem, sidecarPath, writeSidecar } from '../core/items.js';
+import { permanentDeleteItem } from '../core/trash.js';
 import { AppError, type CoreContext, type Item } from '../types.js';
 import { validateFile } from './validate.js';
 
@@ -41,6 +41,20 @@ function fieldString(value: unknown): string | undefined {
   return undefined;
 }
 
+/**
+ * Remove every artefact of an item whose ingest failed part-way through.
+ * `permanentDeleteItem()` only removes the DB row (and a trash entry, if any),
+ * so the on-disk file, sidecar and analysis cache must be removed explicitly.
+ */
+async function cleanupFailedUpload(ctx: CoreContext, itemId: string, filePath: string | null) {
+  if (filePath) {
+    await removeWithRetry(safeJoin(ctx.config.homeDir, filePath));
+    await removeWithRetry(safeJoin(ctx.config.homeDir, sidecarPath(filePath)));
+    await removeWithRetry(safeJoin(ctx.config.homeDir, analysisDir(filePath)), true);
+  }
+  await permanentDeleteItem(ctx, itemId);
+}
+
 /** Streaming multipart ingest with per-file results (FR-INGEST-01…05). */
 export async function handleUpload(
   ctx: CoreContext,
@@ -60,7 +74,11 @@ export async function handleUpload(
       continue;
     }
     const originalName = part.filename ?? 'upload';
+    // Every path is tracked so an error at *any* stage can roll the file back.
     let tmp: string | null = null;
+    let finalPath: string | null = null;
+    let relativePath: string | null = null;
+    let createdItemId: string | null = null;
     try {
       if (!folderId) {
         throw new AppError('VALIDATION_ERROR', 400, 'folderId is required for uploads.');
@@ -104,9 +122,9 @@ export async function handleUpload(
         uploadLimitBytes: ctx.config.uploadLimitBytes,
         head,
       });
-      const finalPath = await uniqueFilePath(safeJoin(targetDir, validation.storedName));
-      await fs.rename(tmp, finalPath);
 
+      // Validate metadata *before* the atomic rename so an invalid tag/rating
+      // cannot strand a renamed file with no DB row.
       let tags: string[] = [];
       if (fields.tags) {
         try {
@@ -121,6 +139,14 @@ export async function handleUpload(
       if (rating !== null && (!Number.isInteger(rating) || rating < 1 || rating > 5)) {
         throw new AppError('VALIDATION_ERROR', 400, 'rating must be an integer from 1 to 5.');
       }
+
+      finalPath = await uniqueFilePath(safeJoin(targetDir, validation.storedName));
+      await fs.rename(tmp, finalPath);
+      tmp = null; // ownership transferred to finalPath
+      relativePath = path.relative(ctx.config.homeDir, finalPath).split(path.sep).join('/');
+
+      // createItem() delegates to writeSidecar(), so SQLite and item.json
+      // always agree. Dashboard uploads are user-created by default.
       const item = await createItem(ctx, {
         type: validation.type,
         title: fields.title?.trim() || path.basename(originalName, path.extname(originalName)),
@@ -128,30 +154,23 @@ export async function handleUpload(
         whyILike: fields.whyILike ?? '',
         tags,
         rating,
-        filePath: path.relative(ctx.config.homeDir, finalPath).split(path.sep).join('/'),
+        filePath: relativePath,
         folderId,
         sizeBytes: written,
         analysisStatus: ['note', 'link'].includes(validation.type) ? 'done' : 'pending',
         originalName,
-      });
-      await atomicWriteJson(safeJoin(ctx.config.homeDir, sidecarPath(item.filePath as string)), {
-        id: item.id,
-        type: item.type,
-        title: item.title,
-        description: item.description,
-        whyILike: item.whyILike,
-        tags: item.tags,
-        rating: item.rating,
-        sourceUrl: null,
-        status: 'approved',
         createdBy: 'user',
-        agentName: null,
-        agentWritten: false,
-        createdAt: item.createdAt,
-        updatedAt: item.updatedAt,
-        originalName,
       });
-      if (item.analysisStatus === 'pending') await deps.enqueue(item);
+      createdItemId = item.id;
+
+      if (item.analysisStatus === 'pending') {
+        await deps.enqueue(item);
+      } else {
+        // Notes/links have no analysis pass; keep the sidecar in sync with the
+        // final row (createItem already wrote it, this is a cheap idempotent
+        // refresh that also covers any row changes made above).
+        await writeSidecar(ctx, item, originalName);
+      }
       result.items.push(item);
     } catch (error) {
       const appError =
@@ -171,6 +190,14 @@ export async function handleUpload(
       // @fastify/multipart cannot end the iterator otherwise, hanging the request.
       part.file?.resume();
       if (tmp) await removeWithRetry(tmp);
+      if (createdItemId) {
+        // A failed enqueue (or a later failure) must never leave an item with
+        // no analysis job behind — roll back the file and the DB row together.
+        await cleanupFailedUpload(ctx, createdItemId, relativePath ?? finalPath);
+      } else if (finalPath) {
+        await removeWithRetry(finalPath);
+        await removeWithRetry(safeJoin(ctx.config.homeDir, sidecarPath(finalPath)));
+      }
     }
   }
   return result;

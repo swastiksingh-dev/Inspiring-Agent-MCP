@@ -7,16 +7,14 @@ import {
   rewriteItemPaths,
   updateItemRow,
 } from '../db/repos.js';
-import { detectType } from '../ingest/validate.js';
-import { AppError, type CoreContext, type Item, type ItemStatus } from '../types.js';
+import { validateFilePath } from '../ingest/validate.js';
 import {
-  atomicWriteFile,
-  realpathSafe,
-  safeJoin,
-  sanitizeFileName,
-  slugify,
-  uniqueFilePath,
-} from './paths.js';
+  assertSafeUrl,
+  ingestAgentLink,
+  type DownloadDeps,
+} from '../ingest/link-download.js';
+import { AppError, type CoreContext, type Item, type ItemStatus } from '../types.js';
+import { atomicWriteFile, safeJoin, slugify, uniqueFilePath } from './paths.js';
 import { analysisDir, copyIntoLibrary, createItem, sidecarPath, writeSidecar } from './items.js';
 import { trashItem } from './trash.js';
 
@@ -56,28 +54,39 @@ export async function saveAgentItem(
   ctx: CoreContext,
   input: AgentSaveInput,
   agentName: string,
+  deps?: DownloadDeps,
 ): Promise<{ id: string; status: ItemStatus; folderPath: string | null; message: string }> {
   if (!input.title.trim()) {
     throw new AppError('VALIDATION_ERROR', 400, 'A title is required to save an item.');
   }
-  const target = resolveTarget(ctx);
+  let target = resolveTarget(ctx);
+  if (input.kind === 'url') {
+    // Downloaded third-party media always needs human review. The downloader
+    // writes into inbox/, so the DB row must agree — never auto-approve a URL.
+    target = { status: 'inbox', folderId: null, dir: ctx.config.inboxDir };
+  }
   let relativePath: string | null = null;
   let sizeBytes: number | null = null;
   let type: Item['type'] = 'note';
   let sourceUrl: string | null = null;
   let analysisStatus: Item['analysisStatus'] = 'done';
+  let originalName: string | null = null;
 
   if (input.kind === 'filePath') {
     if (!input.filePath) throw new AppError('VALIDATION_ERROR', 400, 'filePath is required.');
-    const source = await realpathSafe(ctx.config.homeDir, input.filePath);
-    const stat = await fs.stat(source);
-    if (!stat.isFile()) throw new AppError('VALIDATION_ERROR', 400, 'That path is not a file.');
-    const name = sanitizeFileName(path.basename(source));
-    type = detectType(name);
-    sizeBytes = stat.size;
+    // Single choke point: realpath containment (blocks traversal + escaping
+    // symlinks), extension allow/block lists, size limit and magic-byte sniff.
+    const checked = await validateFilePath({
+      homeDir: ctx.config.homeDir,
+      uploadLimitBytes: ctx.config.uploadLimitBytes,
+      filePath: input.filePath,
+    });
+    type = checked.type;
+    sizeBytes = checked.sizeBytes;
     analysisStatus = type === 'link' || type === 'note' ? 'done' : 'pending';
-    const saved = await copyIntoLibrary(ctx, source, target.dir, name);
+    const saved = await copyIntoLibrary(ctx, checked.safePath, target.dir, checked.storedName);
     relativePath = saved.relativePath;
+    originalName = checked.originalName;
   } else if (input.kind === 'textNote') {
     if (!input.text) throw new AppError('VALIDATION_ERROR', 400, 'text is required.');
     const bytes = Buffer.from(input.text, 'utf8');
@@ -87,16 +96,15 @@ export async function saveAgentItem(
     const name = `${slugify(input.title) || 'note'}.md`;
     const file = await uniqueFilePath(safeJoin(target.dir, name));
     await atomicWriteFile(file, bytes);
-    relativePath = path.relative(ctx.config.homeDir, file);
+    relativePath = path.relative(ctx.config.homeDir, file).split(path.sep).join('/');
     sizeBytes = bytes.length;
     type = 'note';
+    originalName = name;
   } else {
     if (!input.url) throw new AppError('VALIDATION_ERROR', 400, 'url is required.');
-    try {
-      new URL(input.url);
-    } catch {
-      throw new AppError('VALIDATION_ERROR', 400, 'url must be a valid absolute URL.');
-    }
+    // assertSafeUrl gives an actionable error immediately (bad scheme,
+    // credentials, literal private IP); DNS/IP checks happen in the worker.
+    assertSafeUrl(input.url);
     sourceUrl = input.url;
     type = 'link';
     relativePath = null;
@@ -118,11 +126,20 @@ export async function saveAgentItem(
     agentName,
     sizeBytes,
     analysisStatus,
+    originalName,
   });
 
   if (target.status === 'inbox') {
     ctx.events.emit('inbox.received', { id: item.id, agentName });
   }
+
+  if (input.kind === 'url') {
+    // The item is already in the Inbox with the real client attribution.
+    // link-download fills it with media in the background and re-checks every
+    // redirect for SSRF; failures arrive on link.failed with a fallback.
+    ingestAgentLink(ctx, deps, input.url as string, item);
+  }
+
   const folder = target.folderId ? getFolderById(ctx.db, target.folderId) : null;
   const routing =
     target.status === 'inbox'
@@ -134,7 +151,7 @@ export async function saveAgentItem(
     folderPath: folder?.path ?? null,
     message:
       input.kind === 'url'
-        ? `${routing} Downloading link media ships in a later release — upload the file instead.`
+        ? `${routing} Downloading the link in the background. If the media cannot be fetched, upload the file instead.`
         : routing,
   };
 }

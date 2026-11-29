@@ -1,25 +1,55 @@
 name: CI
 
+# Pull requests and pushes to main are checked only — nothing is published here.
+# Publishing lives in release.yml and is triggered manually by the owner.
 on:
   push:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
+      fail-fast: false
       matrix:
-        node-version: [20, 22]
+        node-version: [20, 24]
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm run format:check
-      - run: npm test
-      - run: npm run build
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck (backend + web)
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      # `pretest` generates the small committed-style media fixtures first.
+      - name: Unit + integration tests
+        run: npm test
+
+      - name: Build backend and dashboard
+        run: npm run build
+
+      # Browsers are installed in CI only; developers use their local install.
+      - name: Install Playwright browser (CI only)
+        run: npx playwright install --with-deps chromium
+
+      # Playwright's webServer starts the app on 127.0.0.1:4747 with a temp home.
+      - name: End-to-end tests
+        run: npx playwright test

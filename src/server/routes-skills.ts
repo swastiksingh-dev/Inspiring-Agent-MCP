@@ -7,6 +7,7 @@ import {
   listSkills,
   saveUserSkill,
 } from '../skills/index.js';
+import { AppError } from '../types.js';
 import type { AppDeps } from './app.js';
 
 const nameParam = z.object({ name: z.string().min(1) });
@@ -21,7 +22,7 @@ export function registerSkillRoutes(app: FastifyInstance, deps: AppDeps): void {
     const { name } = nameParam.parse(request.params);
     const skill = await getSkill(getHome(), name);
     if (!skill) {
-      return { name, content: '', source: 'user' as const, missing: true };
+      throw new AppError('NOT_FOUND', 404, `Skill '${name}' not found. Use GET /api/skills to list guides.`);
     }
     return skill;
   });

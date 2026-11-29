@@ -63,14 +63,27 @@ async function main(): Promise<void> {
   await sharp({ create: { width: 320, height: 180, channels: 3, background: '#3E6FB0' } })
     .png()
     .toFile(path.join(dir, 'sample.png'));
-  await sharp({
-    create: { width: 64, height: 64, channels: 4, background: { r: 232, g: 128, b: 95, alpha: 1 } },
-  })
-    .gif()
-    .toFile(path.join(dir, 'sample.gif'));
+  // A real 3-frame animated GIF (red → green → blue), used to verify GIF analysis.
+  await run(ffmpegStatic as unknown as string, [
+    '-y',
+    '-f', 'lavfi', '-i', 'color=c=red:s=64x64:r=1:d=1',
+    '-f', 'lavfi', '-i', 'color=c=green:s=64x64:r=1:d=1',
+    '-f', 'lavfi', '-i', 'color=c=blue:s=64x64:r=1:d=1',
+    '-filter_complex', '[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]',
+    '-map', '[v]', '-loop', '0', '-fps_mode', 'passthrough',
+    path.join(dir, 'sample.gif'),
+  ]);
   await fs.writeFile(path.join(dir, 'sample.pdf'), minimalPdf());
   await fs.writeFile(path.join(dir, 'sample.md'), '# Sample note\n\nA fixture note for tests.\n');
-  await fs.writeFile(path.join(dir, 'corrupt.mp4'), 'this is not a video\n');
+  // A valid-looking MP4 header (passes magic-byte sniffing) with no usable media:
+  // ingest succeeds, but ffprobe/ffmpeg analysis fails and must be retryable.
+  const corrupt = Buffer.concat([
+    Buffer.from([0x00, 0x00, 0x00, 0x18]),
+    Buffer.from('ftypmp42', 'latin1'),
+    Buffer.alloc(16),
+    Buffer.from('no playable streams in this file', 'latin1'),
+  ]);
+  await fs.writeFile(path.join(dir, 'corrupt.mp4'), corrupt);
   await fs.writeFile(path.join(dir, 'fake.jpg'), '<html><body>not a jpg</body></html>\n');
   process.stdout.write('Fixtures generated.\n');
 }

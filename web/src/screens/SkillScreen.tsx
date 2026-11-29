@@ -5,7 +5,7 @@ import { api, type SkillInfo } from '../api/client.js';
 import { useDeleteSkill, useSaveSkill, useSkill, useSkills } from '../api/hooks.js';
 import { Button } from '../components/ui/Button.js';
 import { Badge } from '../components/ui/Chips.js';
-import { Input, Textarea } from '../components/ui/Input.js';
+import { focusRing, Input, Textarea } from '../components/ui/Input.js';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.js';
 import { useUiStore } from '../store.js';
 
@@ -22,13 +22,16 @@ export function SkillScreen() {
   const save = useSaveSkill(selected);
   const remove = useDeleteSkill();
 
+  // A missing user guide is now a 404 (not 200 { missing: true }) — treat it
+  // as a new draft so the editor stays usable.
+  const missing = Boolean(detail.isError && (detail.error as { status?: number } | null)?.status === 404);
   useEffect(() => {
     if (detail.data && !detail.data.missing) setDraft(detail.data.content);
-    else if (detail.data?.missing) setDraft(STARTER);
-  }, [detail.data]);
+    else if (detail.data?.missing || missing) setDraft(STARTER);
+  }, [detail.data, missing]);
 
   const current = skills.data?.skills.find((skill) => skill.name === selected);
-  const editable = current?.source === 'user' || Boolean(detail.data?.missing);
+  const editable = current?.source === 'user' || Boolean(detail.data?.missing) || missing;
   const dirty = draft !== (detail.data?.content ?? STARTER);
 
   const choose = (name: string) => {
@@ -51,7 +54,7 @@ export function SkillScreen() {
   return (
     <div className="mx-auto max-w-[1400px] px-4 pb-24 pt-6 md:px-6 lg:pb-10">
       <p className="mono-label mb-2 flex items-center gap-2 text-accent"><Sparkles size={13} /> Craft guides</p>
-      <h1 className="font-mono text-2xl font-bold text-text">Skill</h1>
+      <h1 tabIndex={-1} className="font-mono text-2xl font-bold text-text outline-none">Skill</h1>
       <p className="mt-1 max-w-2xl text-[13px] leading-5 text-muted">
         These guides tell your agent how to edit well — sound first, readable plans, licensed assets, and no lazy AI-video effects. Add your own rules here and the agent can read them too.
       </p>
@@ -253,7 +256,7 @@ function AssetFinder() {
             aria-label="Search free assets" className="pl-9" />
         </div>
         <select value={license} onChange={(event) => setLicense(event.target.value)} aria-label="Licence filter"
-          className="h-10 rounded-control border border-border bg-bg px-3 font-mono text-[12px] text-text">
+          className={`h-10 rounded-control border border-border bg-bg px-3 font-mono text-[12px] text-text ${focusRing}`}>
           <option value="cc0,pdm">Public domain / CC0</option>
           <option value="by">Attribution required</option>
           <option value="cc0,pdm,by">All free licences</option>
