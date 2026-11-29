@@ -1,0 +1,9 @@
+// OPTIONAL. The agent works from .opencode/agents/editor.md alone.
+// Copy this to opencode.jsonc if you want to pin a model or make Editor the default agent.
+// Check https://opencode.ai/v2/docs/agents/ for the current V2 schema before using.
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "editor"
+  // To pin a model, add `model: provider/model-id` to the frontmatter of .opencode/agents/editor.md
+  // (for example: model: anthropic/claude-sonnet-5-5#high).
+}

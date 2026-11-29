@@ -63,6 +63,22 @@ Prefer an agent that only speaks stdio? `npx inspiring-agent-mcp --stdio` starts
 
 Config formats are verified only where stated. Anything marked "needs verification" is deliberately not printed as a guess — see `docs/clients.md` and the client's own documentation. This follows research note U-01.
 
+### Preferred setup: use the bundled Editor agent as your main agent
+
+The `editor-agent/` kit in this repository is a ready-made **primary OpenCode agent** for video work. It builds HyperFrames compositions (HTML + GSAP), starts from `templates/launch-film/`, and follows the bundled style, motion, sound and QA skills. Connect it to this MCP server and it reads your taste profile, folders and references before making anything.
+
+Requirements: Node.js 22+, FFmpeg, and Chrome for local rendering.
+
+```bash
+cd editor-agent
+bash scripts/setup.sh      # checks prerequisites and installs the official HyperFrames skills
+opencode --agent editor    # or press Tab in the TUI and choose "editor"
+```
+
+Use `bash install.sh --global` instead to install the agent and skills into `~/.config/opencode/` for every project. Put footage in `assets/footage/`, audio in `assets/audio/`, fonts in `assets/fonts/` and logos in `assets/logos/`, then ask Editor for a film in plain language. Its style reference is `editor-agent/reference/style-analysis.md`.
+
+With the MCP entry below connected, Editor can call `get_taste_profile`, `get_folder`, `get_item_image`, `get_edit_plan`, `get_item_audio`, `get_motion` and `check_my_edit` on your references. The starter template was checked with `npx hyperframes lint` (0 errors); a full render still needs Chrome on your machine. This is the recommended path — other clients below work, but this agent is built around the taste workflow.
+
 <details open>
 <summary><b>OpenCode 2.x — verified</b></summary>
 

@@ -19,7 +19,8 @@ tools/
 AGENTS.md
 PRD.md
 opencode.json.example
-editor-agent/
+# The bundled Editor agent kit is public; only this repo's root AGENTS.md is internal.
+!editor-agent/AGENTS.md
 
 # Handoffs, screenshots and audit output are internal. Ordinary public docs
 # under docs/*.md (quickstart, clients, tools, architecture, troubleshooting,

@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Launch Film — Editor starter</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&family=JetBrains+Mono:wght@400;500&family=Archivo:wght@800&display=swap" rel="stylesheet" />
+
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+
+<style>
+  :root {
+    --paper:#DBD6C8; --paper-hi:#E2DDCF; --ink:#1F1E1D; --on-footage:#F4F1E8; --night:#07080C; --accent:#D97757;
+    --serif:"Newsreader",Georgia,serif;
+    --mono:"JetBrains Mono",ui-monospace,monospace;
+    --display:"Archivo",Arial,sans-serif;
+  }
+  html,body{margin:0;background:#000;}
+  #root{position:relative;width:1920px;height:1080px;overflow:hidden;background:var(--night);}
+  .abs{position:absolute;inset:0;}
+
+  /* ---------- paper stock ---------- */
+  .paper{
+    background:
+      radial-gradient(ellipse at 30% 20%, rgba(255,255,255,.18), transparent 55%),
+      radial-gradient(ellipse at 80% 90%, rgba(120,110,90,.10), transparent 60%),
+      radial-gradient(ellipse at center, var(--paper-hi) 40%, var(--paper) 80%, #CFC9B8 100%);
+  }
+  .wordmark{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    font:800 76px/1 var(--display);letter-spacing:.08em;color:var(--ink);white-space:nowrap;}
+  .endline{position:absolute;left:8%;top:50%;transform:translateY(-50%);
+    font:400 64px/1.18 var(--serif);letter-spacing:-.01em;color:var(--ink);max-width:70%;}
+  .endline span{display:inline-block;}
+
+  /* ---------- placeholder "footage" (replace with <video> clips) ---------- */
+  .shot{background:var(--night);}
+  .shot .tag{position:absolute;left:3%;bottom:4%;font:500 14px var(--mono);letter-spacing:.06em;color:rgba(255,255,255,.35);}
+  .s1{background:radial-gradient(ellipse at 65% 40%, #7a4a2e 0%, #2b1a14 45%, #07080C 100%);}
+  .s2{background:radial-gradient(ellipse at 30% 60%, #2c4d5c 0%, #0f1c25 50%, #07080C 100%);}
+  .s3{background:radial-gradient(ellipse at 70% 55%, #8a6a3a 0%, #2a2010 50%, #07080C 100%);}
+  .s4{background:radial-gradient(ellipse at 40% 35%, #3d5a3a 0%, #121c12 50%, #07080C 100%);}
+  .s5{background:radial-gradient(ellipse at 60% 65%, #6a3a4a 0%, #1f0f16 50%, #07080C 100%);}
+  .s6{background:radial-gradient(ellipse at 50% 50%, #3a4a78 0%, #0d1020 55%, #07080C 100%);}
+  .p1{background:radial-gradient(ellipse at 50% 70%, #9a5a30 0%, #2b1c10 55%, #07080C 100%);}
+  .p2{background:radial-gradient(ellipse at 35% 45%, #2f6a6a 0%, #0c1c1f 55%, #07080C 100%);}
+  .grade{filter:contrast(1.08) saturate(.92) sepia(.08) brightness(.98);}
+  .zoomwrap{transform-origin:50% 50%;}
+
+  /* ---------- type ---------- */
+  .word{position:absolute;font:500 190px/1 var(--serif);letter-spacing:-.015em;color:var(--on-footage);white-space:nowrap;
+        text-shadow:none;}
+  .label{position:absolute;left:50%;top:78%;transform:translateX(-50%);
+         font:500 22px var(--mono);letter-spacing:.06em;color:var(--on-footage);white-space:nowrap;
+         padding:6px 4px;}
+  /* soft local scrim for legibility instead of drop shadows */
+  .scrim{position:absolute;inset:0;background:radial-gradient(ellipse 38% 30% at var(--sx,50%) var(--sy,50%), rgba(0,0,0,.28), transparent 70%);}
+
+  /* ---------- finishing stack ---------- */
+  #grain{position:absolute;inset:0;mix-blend-mode:overlay;opacity:.22;filter:url(#grain-f);pointer-events:none;}
+  #vignette{position:absolute;inset:0;background:radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.28) 100%);pointer-events:none;}
+  #flash{position:absolute;inset:0;background:#FFF4E0;opacity:0;pointer-events:none;mix-blend-mode:screen;}
+  #leak{position:absolute;inset:0;opacity:0;mix-blend-mode:screen;pointer-events:none;
+        background:radial-gradient(ellipse 45% 70% at 20% 50%, rgba(255,120,40,.65), rgba(255,80,20,.0) 70%);}
+</style>
+</head>
+<body>
+
+<!-- Hidden SVG defs for grain -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="grain-f" x="0" y="0" width="100%" height="100%">
+    <feTurbulence id="grain-turb" type="fractalNoise" baseFrequency="0.8" numOctaves="2" seed="1" stitchTiles="stitch"/>
+    <feColorMatrix type="saturate" values="0"/>
+  </filter>
+</svg>
+
+<!--
+  STORYBOARD (22s, 1920x1080) — replace placeholders with real footage/copy
+  0.0-3.6   OPEN   paper + wordmark
+  3.6-13.0  PROVOCATION  six one-word shots: "What if we could see everything?"
+  13.0-17.4 PROOF  two slower shots with mono labels
+  17.4-22.0 SIGN-OFF  paper, one line, mark
+  Rules: every visible timed element has class="clip" and is a DIRECT child of #root.
+         <video> elements do NOT get class="clip". Same track = no overlaps.
+-->
+<div id="root" data-composition-id="main" data-start="0" data-duration="22" data-width="1920" data-height="1080">
+
+  <!-- ===== TRACK 0: scenes (hard cuts) ===== -->
+  <div id="open"  class="clip paper"      data-start="0"    data-duration="3.6"  data-track-index="0"></div>
+  <div id="sh1"   class="clip shot s1 grade" data-start="3.6"  data-duration="1.4"  data-track-index="0"></div>
+  <div id="sh2"   class="clip shot s2 grade" data-start="5.0"  data-duration="1.2"  data-track-index="0"></div>
+  <div id="sh3"   class="clip shot s3 grade" data-start="6.2"  data-duration="1.2"  data-track-index="0"></div>
+  <div id="sh4"   class="clip shot s4 grade" data-start="7.4"  data-duration="1.4"  data-track-index="0"></div>
+  <div id="sh5"   class="clip shot s5 grade" data-start="8.8"  data-duration="1.2"  data-track-index="0"></div>
+  <div id="sh6"   class="clip shot s6 grade" data-start="10.0" data-duration="3.0"  data-track-index="0"></div>
+  <div id="pf1"   class="clip shot p1 grade" data-start="13.0" data-duration="2.2"  data-track-index="0"></div>
+  <div id="pf2"   class="clip shot p2 grade" data-start="15.2" data-duration="2.2"  data-track-index="0"></div>
+  <div id="close" class="clip paper"      data-start="17.4" data-duration="4.6"  data-track-index="0"></div>
+
+  <!--
+    REAL FOOTAGE: replace a placeholder with a video clip on track 0, e.g.
+    <video id="sh1" data-start="3.6" data-duration="1.4" data-track-index="0"
+           data-media-start="12.0" src="assets/footage/01.mp4" muted playsinline></video>
+    (no class="clip" on <video>). Scale it 104-108% in the timeline so drifts never show edges.
+  -->
+
+  <!-- ===== TRACK 1: text & marks (sequential, non-overlapping) ===== -->
+  <div id="mark"  class="clip wordmark" data-start="0.2" data-duration="3.2" data-track-index="1">YOUR BRAND</div>
+
+  <div id="w1" class="clip word" data-start="3.7"  data-duration="1.2" data-track-index="1" style="left:9%;top:22%">What</div>
+  <div id="w2" class="clip word" data-start="5.1"  data-duration="1.0" data-track-index="1" style="right:10%;top:55%">if</div>
+  <div id="w3" class="clip word" data-start="6.3"  data-duration="1.0" data-track-index="1" style="left:12%;top:60%">we</div>
+  <div id="w4" class="clip word" data-start="7.5"  data-duration="1.2" data-track-index="1" style="right:8%;top:18%">could</div>
+  <div id="w5" class="clip word" data-start="8.9"  data-duration="1.0" data-track-index="1" style="left:10%;top:40%">see</div>
+  <div id="w6" class="clip word" data-start="10.1" data-duration="2.8" data-track-index="1" style="left:50%;top:42%;transform:translateX(-50%)">everything?</div>
+
+  <div id="l1" class="clip label" data-start="13.2" data-duration="1.9" data-track-index="1">\ project-name-one \</div>
+  <div id="l2" class="clip label" data-start="15.4" data-duration="1.9" data-track-index="1">\ project-name-two \</div>
+
+  <div id="end" class="clip endline" data-start="17.7" data-duration="2.4" data-track-index="1">
+    <span>[PLACEHOLDER]</span> <span>what</span> <span>we</span> <span>make</span> <span>of</span> <span>this</span> <span>moment,</span>
+  </div>
+  <div id="mark2" class="clip wordmark" data-start="20.2" data-duration="1.8" data-track-index="1" style="font-size:64px">YOUR BRAND</div>
+
+  <!-- ===== TRACK 2: signature transitions ===== -->
+  <div id="flash" class="clip" data-start="0" data-duration="22" data-track-index="2"></div>
+  <div id="leak"  class="clip" data-start="0" data-duration="22" data-track-index="3"></div>
+
+  <!-- ===== TRACKS 7-8: finishing stack (full duration) ===== -->
+  <div id="vignette" class="clip" data-start="0" data-duration="22" data-track-index="7"></div>
+  <div id="grain"    class="clip" data-start="0" data-duration="22" data-track-index="8"></div>
+
+  <!-- ===== TRACKS 9-10: audio (drop files into assets/audio and uncomment) =====
+  <audio id="music" data-start="0" data-duration="22" data-track-index="9" data-volume="0.8" src="assets/audio/music.wav"></audio>
+  -->
+</div>
+
+<script>
+/* =========================================================
+   Editor helpers — deterministic, seekable, reusable
+   ========================================================= */
+window.__timelines = window.__timelines || {};
+const TOTAL = 22;
+const tl = gsap.timeline({ paused: true });
+
+// seeded PRNG (never use Math.random in a render)
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const rnd = mulberry32(2026);
+
+/** One word arriving: fade + rise + de-blur. The cut is the exit. */
+function kineticWord(sel, at, o={}){
+  tl.fromTo(sel,
+    { opacity:0, y:o.y ?? 14, filter:"blur(6px)" },
+    { opacity:1, y:0, filter:"blur(0px)", duration:o.d ?? 0.5, ease:"power3.out" }, at);
+}
+
+/** Letters scatter-to-assemble (seeded). Splits text into spans once at build time. */
+function scatterWord(sel, at, o={}){
+  const el = document.querySelector(sel); const txt = el.textContent; el.textContent = "";
+  const spans = [...txt].map(ch => { const s=document.createElement("span"); s.textContent=ch; s.style.display="inline-block"; el.appendChild(s); return s; });
+  spans.forEach((s,i)=>{
+    tl.fromTo(s,
+      { opacity:0, x:(rnd()-.5)*80, y:(rnd()-.5)*80, rotation:(rnd()-.5)*16 },
+      { opacity:1, x:0, y:0, rotation:0, duration:.7, ease:"power3.out" }, at + i*(o.stagger ?? .025));
+  });
+}
+
+/** Mono label: 4-step typewriter reveal using clip-path. */
+function monoLabel(sel, at, hold=1.4){
+  tl.fromTo(sel, { clipPath:"inset(0 100% 0 0)", opacity:1 }, { clipPath:"inset(0 0% 0 0)", duration:.25, ease:"steps(4)" }, at);
+  tl.to(sel, { opacity:0, duration:.2, ease:"power2.in" }, at + hold);
+}
+
+/* #flash and #leak start at opacity 0 in CSS, so these helpers use .to() only
+   (no repeated fromTo on one target, which HyperFrames lint flags). */
+
+/** Signature transition: warm-white flash peaking ON the cut frame. */
+function flashCut(at, peak=.85){
+  tl.to("#flash", { opacity:peak, duration:.1, ease:"expo.out" }, Math.max(0, at-.1));
+  tl.to("#flash", { opacity:0, duration:.28, ease:"power2.in" }, at);
+}
+
+/** Light leak sweep between shots. Resets to its start pose, then sweeps across. */
+function lightLeak(at, dur=.45){
+  tl.set("#leak", { x:"-30%", opacity:0 }, at);
+  tl.to("#leak", { opacity:.9, x:"10%", duration:dur*.5, ease:"sine.inOut" }, at);
+  tl.to("#leak", { opacity:0, x:"40%", duration:dur*.5, ease:"sine.inOut" }, at + dur*.5);
+}
+
+/** Slow push-in over a shot. */
+function pushIn(sel, at, dur, to=1.06, from=1.04){
+  tl.fromTo(sel, { scale:from }, { scale:to, duration:dur, ease:"sine.inOut", transformOrigin:"50% 50%" }, at);
+}
+
+/** Seeded animated film grain driven by the timeline. */
+function grainField(total, fps=18){
+  const turb = document.getElementById("grain-turb"); const st = { s:0 };
+  tl.to(st, { s: total*fps, duration: total, ease:"none",
+    onUpdate: () => turb.setAttribute("seed", String(Math.floor(st.s) % 997)) }, 0);
+}
+
+/* =========================================================
+   The edit
+   ========================================================= */
+
+// OPEN — logo breathes in on paper
+tl.fromTo("#mark", { opacity:0, scale:.96, filter:"blur(4px)" }, { opacity:1, scale:1, filter:"blur(0px)", duration:1.3, ease:"power3.out" }, 0.2);
+tl.to("#mark", { opacity:0, duration:.3, ease:"power2.in" }, 3.1);
+
+// PROVOCATION — one word per shot, flash on act change
+flashCut(3.6);
+[["#sh1","#w1",3.6,1.4],["#sh2","#w2",5.0,1.2],["#sh3","#w3",6.2,1.2],
+ ["#sh4","#w4",7.4,1.4],["#sh5","#w5",8.8,1.2],["#sh6","#w6",10.0,3.0]].forEach(([shot,word,t,d])=>{
+  pushIn(shot, t, d);
+  kineticWord(word, t+.1);
+});
+lightLeak(8.7, .5);
+
+// PROOF — slower, mono labels, flash into the act
+flashCut(13.0, .7);
+pushIn("#pf1", 13.0, 2.2, 1.07, 1.03);
+pushIn("#pf2", 15.2, 2.2, 1.07, 1.03);
+monoLabel("#l1", 13.2, 1.5);
+monoLabel("#l2", 15.4, 1.5);
+lightLeak(15.1, .5);
+
+// SIGN-OFF — back to paper, one line, then the mark
+document.querySelectorAll("#end span").forEach((s,i)=>{
+  tl.fromTo(s, { opacity:0, y:10 }, { opacity:1, y:0, duration:.5, ease:"power3.out" }, 17.8 + i*.09);
+});
+tl.to("#end", { opacity:0, duration:.35, ease:"power2.in" }, 19.85);
+tl.fromTo("#mark2", { opacity:0 }, { opacity:1, duration:.9, ease:"sine.inOut" }, 20.2);
+
+// FINISH — grain on everything
+grainField(TOTAL);
+
+// pad so the timeline never ends before the edit
+tl.set({}, {}, TOTAL);
+window.__timelines["main"] = tl;
+</script>
+</body>
+</html>

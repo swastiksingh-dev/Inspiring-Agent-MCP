@@ -15,6 +15,7 @@
     "web/dist/",
     "web/public/assets/screenshots/",
     "skills/bundled/",
+    "editor-agent/",
     "assets/fonts/",
     "assets/brand/",
     "docs/*.md",
