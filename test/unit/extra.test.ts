@@ -1,6 +1,14 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// URL agent saves start a real background download in production. In this unit
+// harness there is no yt-dlp binary and no network, so the downloader is a stub:
+// an unawaited task must never outlive the temp library and break cleanup.
+vi.mock('../../src/ingest/link-download.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/ingest/link-download.js')>();
+  return { ...actual, ingestAgentLink: vi.fn(() => 'unit-test-job') };
+});
 import { getFolderById, getItemById, putSetting } from '../../src/db/repos.js';
 import { createFolder, getBreadcrumbs, moveFolder, setFolderMeta } from '../../src/core/folders.js';
 import { createItem } from '../../src/core/items.js';

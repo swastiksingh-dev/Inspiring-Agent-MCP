@@ -26,7 +26,18 @@ export async function tempCtx(): Promise<{
     async cleanup() {
       events.close();
       db.close();
-      await fs.rm(homeDir, { recursive: true, force: true });
+      // A background filesystem task can still be finishing on slower CI disks.
+      // Retry transient directory-busy errors instead of failing the whole test.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await fs.rm(homeDir, { recursive: true, force: true });
+          return;
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code ?? '';
+          if (!['ENOTEMPTY', 'EBUSY', 'EPERM'].includes(code) || attempt >= 5) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)));
+        }
+      }
     },
   };
 }
