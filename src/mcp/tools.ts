@@ -2,13 +2,13 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import sharp from 'sharp';
 import {
   allFolders,
-  countFrames,
   countItems,
   getFolderByPath,
-  getFrameByIndex,
   getItemById,
+  listFrames,
   listItems,
   updateItemRow,
 } from '../db/repos.js';
@@ -22,6 +22,7 @@ import { saveAgentItem } from '../core/inbox.js';
 import {
   getItemDetail,
   listItemSummaries,
+  readAnalysis,
   searchItemSummaries,
   toAbsolute,
   updateItem,
@@ -31,6 +32,7 @@ import { logFetch, logPurpose } from '../core/usage.js';
 import { readTasteFile } from '../core/taste.js';
 import { AppError, type AudioAnalysis, type CoreContext } from '../types.js';
 import { audioSummaryPath, soundMapPath } from '../analysis/audio.js';
+import { buildContactSheet, formatTimestamp } from '../analysis/contact-sheet.js';
 import { readJsonFile, safeJoin } from '../core/paths.js';
 import { compareSound, feelInfo, resolveDraftPath, reusePlan } from '../analysis/sound-report.js';
 import { listSkills, skillText } from '../skills/index.js';
@@ -257,56 +259,132 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: 'Get item image',
       description:
-        'Return a thumbnail, contact sheet, key frame or sound map as an image for vision-capable models. Use it to SEE a reference; kind=soundMap shows the waveform and loudness. Non-vision models: use get_item text and get_item_audio instead.',
+        'Return a thumbnail, contact sheet, key frame or sound map as an image for vision-capable models. Use it to SEE a reference; kind=soundMap shows the waveform and loudness. For a frame use frameIndex or atSec (nearest second). For a contact sheet use startSec/endSec to build a sheet from a specific time window of the cached frames. Non-vision models: use get_item text (it lists every frame with its time and reason) and get_item_audio instead.',
       inputSchema: {
         itemId: z.string().min(1),
         kind: z.enum(['thumbnail', 'contactSheet', 'frame', 'soundMap']).default('thumbnail'),
         frameIndex: z.number().int().min(0).optional(),
+        atSec: z.number().min(0).optional(),
+        startSec: z.number().min(0).optional(),
+        endSec: z.number().min(0).optional(),
+        limit: z.number().int().min(1).max(12).default(12),
       },
     },
-    async ({ itemId, kind, frameIndex }) => {
+    async ({ itemId, kind, frameIndex, atSec, startSec, endSec, limit: windowLimit }) => {
       try {
         const item = getItemById(ctx.db, itemId);
         if (!item) throw new AppError('NOT_FOUND', 404, `Item '${itemId}' not found.`);
-        if (kind === 'frame' && frameIndex === undefined) {
-          throw new AppError('VALIDATION_ERROR', 400, 'frameIndex is required when kind is frame.');
-        }
-        let relative: string | null = null;
+        const frames = listFrames(ctx.db, itemId);
+        const analysis = await readAnalysis(ctx, item);
+        const duration = analysis?.durationSec ?? item.durationSec ?? null;
+        const notes: string[] = [];
+        let image: Buffer | null = null;
+
         if (kind === 'frame') {
-          const framePath = getFrameByIndex(ctx.db, itemId, frameIndex ?? 0);
-          if (!framePath) {
-            const total = countFrames(ctx.db, itemId);
+          let frame = frameIndex === undefined ? undefined : frames.find((entry) => entry.frameIndex === frameIndex);
+          if (atSec !== undefined) {
+            frame = frames.reduce<typeof frames[number] | undefined>(
+              (best, entry) =>
+                !best || Math.abs(entry.timestampSec - atSec) < Math.abs(best.timestampSec - atSec)
+                  ? entry
+                  : best,
+              undefined,
+            );
+          }
+          if (!frame) {
+            const total = frames.length;
+            const range = total
+              ? ` Frames cover ${formatTimestamp(Math.min(...frames.map((entry) => entry.timestampSec)))}–${formatTimestamp(
+                  Math.max(...frames.map((entry) => entry.timestampSec)),
+                )}.`
+              : '';
             throw new AppError(
               'NOT_FOUND',
               404,
-              `Frame ${frameIndex} does not exist. This item has ${total} frames (0–${Math.max(0, total - 1)}).`,
+              `No such frame. This item has ${total} frames (0–${Math.max(0, total - 1)}).${range}`,
             );
           }
-          relative = framePath;
+          const file = toAbsolute(ctx, frame.filePath);
+          if (!file || !(await fs.stat(file).catch(() => null))) {
+            throw new AppError('NOT_FOUND', 404, 'Frame file is missing. Retry analysis to rebuild it.');
+          }
+          image = await fs.readFile(file);
+          notes.push(
+            `Frame #${frame.frameIndex + 1} at ${formatTimestamp(frame.timestampSec)} (${analysis?.frameReasons?.[frame.frameIndex]?.reason ?? 'checkpoint'}).`,
+          );
         } else if (kind === 'soundMap') {
-          relative = item.filePath ? soundMapPath(item.filePath) : null;
+          const relative = item.filePath ? soundMapPath(item.filePath) : null;
+          const file = relative ? toAbsolute(ctx, relative) : null;
+          if (!file || !(await fs.stat(file).catch(() => null))) {
+            throw new AppError('NOT_FOUND', 404, 'No sound map for this item. Retry analysis to rebuild it.');
+          }
+          image = await fs.readFile(file);
+        } else if (kind === 'contactSheet' && (startSec !== undefined || endSec !== undefined)) {
+          const from = startSec ?? 0;
+          const to = endSec ?? duration ?? Number.MAX_SAFE_INTEGER;
+          if (to <= from) {
+            throw new AppError('VALIDATION_ERROR', 400, 'endSec must be greater than startSec.');
+          }
+          const selected = frames
+            .filter((entry) => entry.timestampSec >= from && entry.timestampSec <= to)
+            .slice(0, windowLimit);
+          if (!selected.length) {
+            throw new AppError(
+              'NOT_FOUND',
+              404,
+              `No cached frames between ${formatTimestamp(from)} and ${formatTimestamp(to)}. Use get_item to see the available frame times.`,
+            );
+          }
+          const sheetFrames = await Promise.all(
+            selected.map(async (entry, index) => {
+              const file = toAbsolute(ctx, entry.filePath) as string;
+              return {
+                buffer: await fs.readFile(file),
+                time: entry.timestampSec,
+                reason:
+                  analysis?.frameReasons?.[entry.frameIndex]?.reason ??
+                  (entry.isSceneCut ? ('cut' as const) : ('checkpoint' as const)),
+                index: index + 1,
+              };
+            }),
+          );
+          image = await buildContactSheet(sheetFrames, { durationSec: duration ?? undefined });
+          notes.push(
+            `Custom window ${formatTimestamp(from)}–${formatTimestamp(to)}: ${selected.length} cached frames, no new analysis run.`,
+          );
         } else {
-          relative = item.filePath
+          const relative = item.filePath
             ? `${item.filePath}.analysis/${kind === 'thumbnail' ? 'thumb.jpg' : 'contact-sheet.jpg'}`
             : null;
+          const file = relative ? toAbsolute(ctx, relative) : null;
+          if (!file || !(await fs.stat(file).catch(() => null))) {
+            throw new AppError(
+              'NOT_FOUND',
+              404,
+              `No ${kind} image on disk for this item. Retry analysis to rebuild it.`,
+            );
+          }
+          image = await fs.readFile(file);
+          if (kind === 'contactSheet') {
+            const times = frames.map((entry) => entry.timestampSec);
+            const range = times.length
+              ? `${formatTimestamp(Math.min(...times))}–${formatTimestamp(Math.max(...times))}`
+              : 'none';
+            notes.push(
+              `Contact sheet: ${frames.length} frames from ${range}${duration ? ` of ${formatTimestamp(duration)}` : ''}. ● cut  ◆ sound change  · checkpoint. Ask with startSec/endSec for a specific window.`,
+            );
+          }
         }
-        let file = relative ? toAbsolute(ctx, relative) : null;
-        if (!file) throw new AppError('NOT_FOUND', 404, 'This item has no image to return.');
-        let stat = await fs.stat(file).catch(() => null);
-        let note: string | undefined;
-        if (kind !== 'frame' && (!stat || stat.size > 5 * 1024 * 1024) && item.filePath) {
-          file = toAbsolute(ctx, `${item.filePath}.analysis/thumb.jpg`);
-          stat = file ? await fs.stat(file).catch(() => null) : null;
-          note = 'Requested image was too large; returning the thumbnail instead.';
+
+        if (image.length > 5 * 1024 * 1024) {
+          image = await sharp(image).resize({ width: 1600, withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer();
+          notes.push('Image was large; returning a smaller version.');
         }
-        if (!file || !stat)
-          throw new AppError('NOT_FOUND', 404, 'This item has no image to return.');
-        const data = (await fs.readFile(file)).toString('base64');
         logFetch(ctx, itemId, agentName);
         return {
           content: [
-            ...(note ? [{ type: 'text' as const, text: note }] : []),
-            { type: 'image' as const, data, mimeType: 'image/jpeg' },
+            ...notes.map((text) => ({ type: 'text' as const, text })),
+            { type: 'image' as const, data: image.toString('base64'), mimeType: 'image/jpeg' },
           ],
         };
       } catch (error) {

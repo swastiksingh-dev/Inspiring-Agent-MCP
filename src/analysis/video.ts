@@ -3,16 +3,45 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { randomUUID } from 'node:crypto';
 import { replaceFrames, updateItemRow } from '../db/repos.js';
-import type { AnalysisJson, AudioAnalysis, CoreContext, ItemFrame } from '../types.js';
+import type {
+  AnalysisJson,
+  AudioAnalysis,
+  CoreContext,
+  FrameReason,
+  ItemFrame,
+} from '../types.js';
 import { analysisDir, toAbsolute } from '../core/items.js';
-import { exists, safeJoin } from '../core/paths.js';
+import { atomicWriteFile, exists, safeJoin } from '../core/paths.js';
 import { FFMPEG_BIN, FFPROBE_BIN, runBinary } from './ffmpeg.js';
 import { dominantColors, writeAnalysis } from './image.js';
+import { buildContactSheet } from './contact-sheet.js';
+import {
+  alternateCandidate,
+  buildFrameCandidates,
+  frameSignature,
+  MAX_FRAMES,
+  signaturesNear,
+} from './frames.js';
 
-const MAX_FRAMES = 12;
-const TILE_WIDTH = 400;
-const TILE_HEIGHT = 225;
-const LABEL_HEIGHT = 24;
+interface PickedFrame {
+  buffer: Buffer;
+  time: number;
+  reason: FrameReason;
+  bucket: number;
+  deviation: number;
+  mean: number;
+  score: number;
+  signature: number[];
+}
+
+interface FrameMetrics {
+  mean: number;
+  deviation: number;
+  score: number;
+  signature: number[];
+}
+
+const REASON_RANK: Record<FrameReason, number> = { cut: 0, beat: 1, checkpoint: 2 };
 
 function parseFps(value: string | undefined): number | null {
   if (!value || value === '0/0') return null;
@@ -21,13 +50,68 @@ function parseFps(value: string | undefined): number | null {
   return Math.round((numerator / denominator) * 100) / 100;
 }
 
-function formatTimestamp(seconds: number): string {
-  const minutes = Math.floor(seconds / 60);
-  const rest = (seconds % 60).toFixed(1).padStart(4, '0');
-  return `${minutes}:${rest}`;
+/** Extract one frame; a half-step retry covers keyframes just past a cut. Returns the real time. */
+async function extractFrame(
+  source: string,
+  target: string,
+  time: number,
+): Promise<number | null> {
+  const args = (at: number) => [
+    '-y',
+    '-ss',
+    at.toFixed(3),
+    '-i',
+    source,
+    '-frames:v',
+    '1',
+    '-q:v',
+    '3',
+    target,
+  ];
+  await runBinary(FFMPEG_BIN, args(time), 60_000);
+  if (await exists(target)) return time;
+  if (time > 0.25) {
+    const fallback = time - 0.25;
+    await runBinary(FFMPEG_BIN, args(fallback), 60_000);
+    if (await exists(target)) return fallback;
+  }
+  return null;
 }
 
-/** Deterministic video analysis: metadata, scene cuts, key frames, contact sheet, colors. */
+async function scoreFrame(
+  buffer: Buffer,
+  time: number,
+  audio: AudioAnalysis | null,
+): Promise<FrameMetrics> {
+  const stats = await sharp(buffer).resize(64, 64, { fit: 'fill' }).removeAlpha().stats();
+  const mean = stats.channels.reduce((sum, channel) => sum + channel.mean, 0) / 3;
+  const deviation = stats.channels.reduce((sum, channel) => sum + channel.stdev, 0) / 3;
+  const nearest = audio?.hasAudio
+    ? audio.timeline.reduce(
+        (best, point) =>
+          Math.abs(point.time - time) < Math.abs(best.time - time) ? point : best,
+        audio.timeline[0] ?? { time: 0, rmsDb: -60 },
+      )
+    : null;
+  const energy = nearest ? Math.max(0, Math.min(1, (nearest.rmsDb + 60) / 60)) : 0;
+  return {
+    mean,
+    deviation,
+    score: deviation * (1 + energy * 0.35),
+    signature: await frameSignature(buffer),
+  };
+}
+
+async function ffmpegVersion(): Promise<string | undefined> {
+  try {
+    const result = await runBinary(FFMPEG_BIN, ['-version'], 10_000);
+    return /ffmpeg version ([^\s]+)/.exec(result.stdout)?.[1];
+  } catch {
+    return undefined;
+  }
+}
+
+/** Deterministic video analysis: metadata, coverage-balanced key frames, sheet, colors. */
 export async function analyzeVideo(
   ctx: CoreContext,
   itemId: string,
@@ -38,6 +122,12 @@ export async function analyzeVideo(
   const outputDir = safeJoin(ctx.config.homeDir, analysisDir(relativeFilePath));
   const framesDir = path.join(outputDir, 'frames');
   await fs.mkdir(framesDir, { recursive: true });
+  // A rebuild replaces every cached frame; never leave stale numbered files behind.
+  await Promise.all(
+    (await fs.readdir(framesDir)).map((name) =>
+      fs.rm(path.join(framesDir, name), { recursive: true, force: true }).catch(() => undefined),
+    ),
+  );
 
   const probe = await runBinary(
     FFPROBE_BIN,
@@ -67,154 +157,140 @@ export async function analyzeVideo(
   );
   const sceneTimestamps = [...scenes.stderr.matchAll(/pts_time:([0-9.]+)/g)]
     .map((match) => Number(match[1]))
-    .filter((value) => Number.isFinite(value))
-    .slice(0, MAX_FRAMES);
+    .filter((value) => Number.isFinite(value));
 
-  const timestamps: Array<{ time: number; sceneCut: boolean }> = sceneTimestamps.map((time) => ({
-    time,
-    sceneCut: true,
-  }));
-  if (timestamps.length < MAX_FRAMES && durationSec > 0) {
-    const needed = MAX_FRAMES - timestamps.length;
-    for (let index = 0; index < needed; index += 1) {
-      const time = (durationSec * (index + 0.5)) / needed;
-      if (!sceneTimestamps.some((scene) => Math.abs(scene - time) < 0.2)) {
-        timestamps.push({ time, sceneCut: false });
-      }
-    }
-  }
-  // Prefer moments where the sound changes too — those are usually the frames
-  // an editor would actually use. Capped so the 12-frame budget is respected.
-  if (audio?.hasAudio) {
-    for (const time of audio.peaks.slice(0, 4)) {
-      if (timestamps.length >= MAX_FRAMES) break;
-      if (!timestamps.some((entry) => Math.abs(entry.time - time) < 0.25)) {
-        timestamps.push({ time, sceneCut: false });
-      }
-    }
-  }
-
-  const extracted: Array<{ time: number; sceneCut: boolean; file: string }> = [];
-  for (let index = 0; index < timestamps.length; index += 1) {
-    const entry = timestamps[index];
-    const frameName = `frame-${String(index + 1).padStart(3, '0')}.jpg`;
-    const frameFile = path.join(framesDir, frameName);
-    const args = (time: number) => [
-      '-y',
-      '-ss',
-      time.toFixed(3),
-      '-i',
-      source,
-      '-frames:v',
-      '1',
-      '-q:v',
-      '3',
-      frameFile,
-    ];
-    await runBinary(FFMPEG_BIN, args(entry.time), 60_000);
-    let fileExists = await exists(frameFile);
-    if (!fileExists && entry.time > 0.25) {
-      await runBinary(FFMPEG_BIN, args(entry.time - 0.25), 60_000);
-      fileExists = await exists(frameFile);
-    }
-    if (fileExists) extracted.push({ time: entry.time, sceneCut: entry.sceneCut, file: frameFile });
-  }
-
-  if (extracted.length === 0) throw new Error('No frames could be extracted from the video.');
-  const frameBuffers: Array<{
-    buffer: Buffer;
-    file: string;
-    time: number;
-    sceneCut: boolean;
-  }> = [];
-  for (const entry of extracted) {
-    frameBuffers.push({
-      buffer: await fs.readFile(entry.file),
-      file: entry.file,
-      time: entry.time,
-      sceneCut: entry.sceneCut,
+  const candidates = buildFrameCandidates(
+    durationSec,
+    sceneTimestamps,
+    audio?.hasAudio ? audio.peaks : [],
+  );
+  const extracted: PickedFrame[] = [];
+  for (let index = 0; index < candidates.length; index += 1) {
+    const candidate: (typeof candidates)[number] | undefined = candidates[index];
+    if (!candidate) continue;
+    const file = path.join(framesDir, `candidate-${String(index + 1).padStart(3, '0')}.jpg`);
+    const actualTime = await extractFrame(source, file, candidate.time);
+    if (actualTime === null) continue;
+    const buffer = await fs.readFile(file);
+    extracted.push({
+      buffer,
+      time: actualTime,
+      reason: candidate.reason,
+      bucket: candidate.bucket,
+      ...(await scoreFrame(buffer, actualTime, audio)),
     });
   }
 
-  if (frameBuffers.length === 0) throw new Error('No frames could be extracted from the video.');
+  const picked: PickedFrame[] = [];
+  const signatures: number[][] = [];
+  const tryPick = (frame: PickedFrame): boolean => {
+    // Near-blank title cards make a broken-looking poster and waste a slot.
+    if (frame.deviation < 18 || frame.mean >= 250) return false;
+    if (signatures.some((signature) => signaturesNear(signature, frame.signature))) return false;
+    picked.push(frame);
+    signatures.push(frame.signature);
+    return true;
+  };
 
-  // Many videos open on a near-blank title card ("Audio", a logo, white
-  // space). A poster built from that frame looks broken in a grid. Measure
-  // each frame, drop blank ones from the key-frame strip, and use the most
-  // visually detailed frame as the poster.
-  const scored = await Promise.all(
-    frameBuffers.map(async (entry) => {
-      const stats = await sharp(entry.buffer)
-        .resize(64, 64, { fit: 'fill' })
-        .removeAlpha()
-        .stats();
-      const mean = stats.channels.reduce((sum, channel) => sum + channel.mean, 0) / 3;
-      const deviation = stats.channels.reduce((sum, channel) => sum + channel.stdev, 0) / 3;
-      const nearest = audio?.hasAudio
-        ? audio.timeline.reduce(
-            (best, point) =>
-              Math.abs(point.time - entry.time) < Math.abs(best.time - entry.time) ? point : best,
-            audio.timeline[0] ?? { time: 0, rmsDb: -60 },
-          )
-        : null;
-      const energy = nearest ? Math.max(0, Math.min(1, (nearest.rmsDb + 60) / 60)) : 0;
-      return { ...entry, mean, deviation, score: deviation * (1 + energy * 0.35) };
-    }),
-  );
-  const useful = scored.filter((entry) => entry.deviation >= 20 && entry.mean < 248);
-  const selected = useful.length > 0 ? useful : scored;
-  const dropped = scored.filter((entry) => !selected.includes(entry));
+  // One frame per time bucket first — this is what guarantees full-film coverage.
+  for (let bucket = 0; bucket < candidates.length; bucket += 1) {
+    const options = extracted
+      .filter((frame) => frame.bucket === bucket)
+      .sort(
+        (a, b) => REASON_RANK[a.reason] - REASON_RANK[b.reason] || b.score - a.score,
+      );
+    for (const frame of options) if (tryPick(frame)) break;
+  }
+  // Fill any unused slots with the strongest remaining frames anywhere in the film.
+  for (const frame of [...extracted].sort((a, b) => b.score - a.score)) {
+    if (picked.length >= MAX_FRAMES) break;
+    if (picked.includes(frame)) continue;
+    tryPick(frame);
+  }
+  // If duplicates or blanks emptied a bucket, try a second moment in that bucket.
+  const emptyBuckets = candidates
+    .map((candidate) => candidate.bucket)
+    .filter((bucket) => !picked.some((frame) => frame.bucket === bucket));
+  for (const bucket of emptyBuckets.slice(0, 6)) {
+    if (picked.length >= MAX_FRAMES) break;
+    const alternate = alternateCandidate(
+      durationSec,
+      bucket,
+      picked.map((frame) => frame.time),
+    );
+    if (!alternate) continue;
+    const file = path.join(framesDir, `alternate-${bucket}.jpg`);
+    const actualTime = await extractFrame(source, file, alternate.time);
+    if (actualTime === null) continue;
+    const buffer = await fs.readFile(file);
+    tryPick({
+      buffer,
+      time: actualTime,
+      reason: alternate.reason,
+      bucket,
+      ...(await scoreFrame(buffer, actualTime, audio)),
+    });
+  }
+
+  // Flat-colour or very dark clips have no "detailed" frame. Keep their best
+  // distinct frames rather than failing the analysis (FR-ANALYSIS-04).
+  if (picked.length === 0) {
+    for (const frame of [...extracted].sort(
+      (a, b) => REASON_RANK[a.reason] - REASON_RANK[b.reason] || b.score - a.score,
+    )) {
+      if (picked.length >= MAX_FRAMES) break;
+      if (signatures.some((signature) => signaturesNear(signature, frame.signature))) continue;
+      picked.push(frame);
+      signatures.push(frame.signature);
+    }
+  }
+  if (picked.length === 0) {
+    const first: PickedFrame | undefined = extracted[0];
+    if (first) picked.push(first);
+  }
+  if (picked.length === 0) throw new Error('No frames could be extracted from the video.');
+  picked.sort((a, b) => a.time - b.time);
+
+  // Rewrite the chosen frames as a contiguous set so a rescan can rebuild
+  // timestamps simply by index.
   await Promise.all(
-    dropped.map((entry) =>
-      fs.unlink(path.join(framesDir, path.basename(entry.file))).catch(() => undefined),
+    (await fs.readdir(framesDir)).map((name) =>
+      fs.rm(path.join(framesDir, name), { recursive: true, force: true }).catch(() => undefined),
     ),
   );
+  const frames: ItemFrame[] = [];
+  for (let index = 0; index < picked.length; index += 1) {
+    const frame: PickedFrame | undefined = picked[index];
+    if (!frame) continue;
+    const name = `frame-${String(index + 1).padStart(3, '0')}.jpg`;
+    const file = path.join(framesDir, name);
+    await atomicWriteFile(file, frame.buffer);
+    frames.push({
+      id: randomUUID(),
+      itemId,
+      frameIndex: frames.length,
+      timestampSec: frame.time,
+      filePath: path.relative(ctx.config.homeDir, file).split(path.sep).join('/'),
+      isSceneCut: frame.reason === 'cut',
+    });
+  }
 
-  const poster = selected.reduce((best, entry) =>
-    entry.score > best.score ? entry : best,
-  );
+  const poster = picked.reduce((best, frame) => (frame.score > best.score ? frame : best));
   await sharp(poster.buffer)
     .resize({ width: 640, withoutEnlargement: true })
     .jpeg({ quality: 80 })
     .toFile(path.join(outputDir, 'thumb.jpg'));
 
-  const frames: ItemFrame[] = selected.map((entry, index) => ({
-    id: randomUUID(),
-    itemId,
-    frameIndex: index,
-    timestampSec: entry.time,
-    filePath: path.relative(ctx.config.homeDir, entry.file).split(path.sep).join('/'),
-    isSceneCut: entry.sceneCut,
-  }));
-
-  const cols = Math.min(3, selected.length);
-  const rows = Math.ceil(selected.length / cols);
-  const sheetWidth = cols * TILE_WIDTH;
-  const sheetHeight = rows * (TILE_HEIGHT + LABEL_HEIGHT);
-  const grid = sharp({
-    create: { width: sheetWidth, height: sheetHeight, channels: 3, background: '#0B0B0C' },
-  });
-  const composites: Array<{ input: Buffer; left: number; top: number }> = [];
-  for (let index = 0; index < selected.length; index += 1) {
-    const entry = selected[index];
-    const left = (index % cols) * TILE_WIDTH;
-    const top = Math.floor(index / cols) * (TILE_HEIGHT + LABEL_HEIGHT);
-    composites.push({
-      input: await sharp(entry.buffer)
-        .resize(TILE_WIDTH, TILE_HEIGHT, { fit: 'cover' })
-        .jpeg()
-        .toBuffer(),
-      left,
-      top,
-    });
-    const label = `${formatTimestamp(entry.time)}${entry.sceneCut ? ' (cut)' : ''}`;
-    const svg = `<svg width="${TILE_WIDTH}" height="${LABEL_HEIGHT}" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="#141414"/><text x="8" y="17" font-family="sans-serif" font-size="14" fill="#EDEDED">${label}</text></svg>`;
-    composites.push({ input: Buffer.from(svg), left, top: top + TILE_HEIGHT });
-  }
-  await grid
-    .composite(composites)
-    .jpeg({ quality: 82 })
-    .toFile(path.join(outputDir, 'contact-sheet.jpg'));
+  const sheet = await buildContactSheet(
+    picked.map((frame, index) => ({
+      buffer: frame.buffer,
+      time: frame.time,
+      reason: frame.reason,
+      index: index + 1,
+    })),
+    { durationSec },
+  );
+  await atomicWriteFile(path.join(outputDir, 'contact-sheet.jpg'), sheet);
 
   const posterPixels = await sharp(poster.buffer)
     .resize(100, 100, { fit: 'fill' })
@@ -230,9 +306,10 @@ export async function analyzeVideo(
     sceneTimestamps,
     audioPeaks: audio?.hasAudio ? audio.peaks : undefined,
     audio: audio?.hasAudio ? audio : undefined,
+    frameReasons: picked.map((frame) => ({ time: frame.time, reason: frame.reason })),
     dominantColors: colors,
     analyzedAt: new Date().toISOString(),
-    toolVersions: { ffmpeg: 'ffmpeg-static', sharp: sharp.versions.sharp },
+    toolVersions: { ffmpeg: await ffmpegVersion(), sharp: sharp.versions.sharp },
   };
   await writeAnalysis(ctx, relativeFilePath, analysis);
   replaceFrames(ctx.db, itemId, frames);

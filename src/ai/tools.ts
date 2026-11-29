@@ -1,12 +1,15 @@
 import { promises as fs } from 'node:fs';
+import sharp from 'sharp';
 import {
   allFolders,
   countItems,
   getItemById,
+  listFrames,
   listJobsByStatus,
 } from '../db/repos.js';
 import { getFolderDetail } from '../core/folders.js';
-import { getItemDetail, searchItemSummaries } from '../core/items.js';
+import { getItemDetail, readAnalysis, searchItemSummaries } from '../core/items.js';
+import { buildContactSheet, formatTimestamp } from '../analysis/contact-sheet.js';
 import { getInheritedTaste } from '../core/taste.js';
 import { toAbsolute } from '../core/items.js';
 import { readJsonFile, safeJoin } from '../core/paths.js';
@@ -89,13 +92,17 @@ export const TOOLS: ToolDefinition[] = [
   },
   {
     name: 'get_item_image',
-    description: 'Attach a contact sheet or a key frame so you can SEE the reference. Use the itemId from search_items/get_item. Only call this when the user enabled image support.',
+    description: 'Attach a contact sheet or key frame so you can SEE the reference. Use frameIndex or atSec for a frame; use startSec/endSec for a contact sheet of one time window. Only call this when the user enabled image support.',
     inputSchema: {
       type: 'object',
       properties: {
         itemId: { type: 'string' },
         kind: { type: 'string', enum: ['contactSheet', 'frame'] },
         frameIndex: { type: 'number' },
+        atSec: { type: 'number' },
+        startSec: { type: 'number' },
+        endSec: { type: 'number' },
+        limit: { type: 'number' },
       },
       required: ['itemId', 'kind'],
       additionalProperties: false,
@@ -269,15 +276,6 @@ async function libraryMap(ctx: CoreContext): Promise<string> {
   return lines.join('\n').slice(0, 12_000);
 }
 
-async function imageAsBase64(file: string | null): Promise<string | null> {
-  if (!file) return null;
-  try {
-    return (await fs.readFile(file)).toString('base64');
-  } catch {
-    return null;
-  }
-}
-
 /** Execute one tool. Only read tools return data; writes only create proposals. */
 export async function executeTool(
   ctx: CoreContext,
@@ -329,21 +327,80 @@ export async function executeTool(
         return { content: 'Image support is off for this connection. Use the text metadata and frame paths instead.' };
       }
       const resolved = await resolveItem(ctx, String(input.itemId ?? ''));
-      const detail = (await getItemDetail(ctx, resolved.id)) as {
-        filePath: string | null;
-        frames: Array<{ filePath: string | null }>;
-      };
+      const item = getItemById(ctx.db, resolved.id);
+      if (!item) return { content: `Item '${String(input.itemId)}' not found.` };
+      const frames = listFrames(ctx.db, resolved.id);
+      const analysis = await readAnalysis(ctx, item);
+      const duration = analysis?.durationSec ?? item.durationSec ?? null;
       const kind = input.kind === 'frame' ? 'frame' : 'contactSheet';
-      const file =
-        kind === 'frame'
-          ? toAbsolute(ctx, detail.frames[Number(input.frameIndex ?? 0)]?.filePath ?? null)
-          : detail.filePath
-            ? toAbsolute(ctx, `${detail.filePath}.analysis/contact-sheet.jpg`)
-            : null;
-      const data = await imageAsBase64(file);
-      if (!data) return { content: `No ${kind} image is available for this item yet.` };
-      if (data.length > 7_000_000) return { content: 'The image is too large. Try a single key frame instead.' };
-      return { content: `Attached ${kind} image for ${String(input.itemId)}.`, images: [data] };
+      let image: Buffer | null = null;
+      let note = '';
+
+      if (kind === 'frame') {
+        let frame =
+          input.frameIndex === undefined
+            ? undefined
+            : frames.find((entry) => entry.frameIndex === Number(input.frameIndex));
+        if (input.atSec !== undefined) {
+          const atSec = Number(input.atSec);
+          frame = frames.reduce<typeof frames[number] | undefined>(
+            (best, entry) =>
+              !best || Math.abs(entry.timestampSec - atSec) < Math.abs(best.timestampSec - atSec)
+                ? entry
+                : best,
+            undefined,
+          );
+        }
+        if (!frame) {
+          return {
+            content: `No such frame. This item has ${frames.length} frames (0–${Math.max(0, frames.length - 1)}). Use get_item to see their times.`,
+          };
+        }
+        const file = toAbsolute(ctx, frame.filePath);
+        image = file ? await fs.readFile(file).catch(() => null) : null;
+        note = `Frame #${frame.frameIndex + 1} at ${formatTimestamp(frame.timestampSec)}.`;
+      } else if (input.startSec !== undefined || input.endSec !== undefined) {
+        const from = Number(input.startSec ?? 0);
+        const to = Number(input.endSec ?? duration ?? Number.MAX_SAFE_INTEGER);
+        if (to <= from) return { content: 'endSec must be greater than startSec.' };
+        const selected = frames
+          .filter((entry) => entry.timestampSec >= from && entry.timestampSec <= to)
+          .slice(0, Math.min(12, Math.max(1, Number(input.limit ?? 12))));
+        if (!selected.length) {
+          return { content: `No cached frames between ${formatTimestamp(from)} and ${formatTimestamp(to)}. Use get_item to see available times.` };
+        }
+        const sheetFrames = await Promise.all(
+          selected.map(async (entry, index) => {
+            const file = toAbsolute(ctx, entry.filePath) as string;
+            const reason = analysis?.frameReasons?.[entry.frameIndex]?.reason;
+            return {
+              buffer: await fs.readFile(file),
+              time: entry.timestampSec,
+              reason: reason ?? (entry.isSceneCut ? ('cut' as const) : ('checkpoint' as const)),
+              index: index + 1,
+            };
+          }),
+        );
+        image = await buildContactSheet(sheetFrames, { durationSec: duration ?? undefined });
+        note = `Window ${formatTimestamp(from)}–${formatTimestamp(to)} with ${selected.length} cached frames.`;
+      } else {
+        const file = item.filePath
+          ? toAbsolute(ctx, `${item.filePath}.analysis/contact-sheet.jpg`)
+          : null;
+        image = file ? await fs.readFile(file).catch(() => null) : null;
+        const times = frames.map((entry) => entry.timestampSec);
+        note = times.length
+          ? `Contact sheet: ${frames.length} frames from ${formatTimestamp(Math.min(...times))}–${formatTimestamp(Math.max(...times))}${duration ? ` of ${formatTimestamp(duration)}` : ''}.`
+          : 'Contact sheet.';
+      }
+      if (!image) return { content: `No ${kind} image is available for this item yet. Retry analysis to rebuild it.` };
+      let data = image.toString('base64');
+      if (image.length > 5 * 1024 * 1024) {
+        image = await sharp(image).resize({ width: 1600, withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer();
+        data = image.toString('base64');
+        note += ' Image was large; returning a smaller version.';
+      }
+      return { content: note, images: [data] };
     }
     case 'get_moodboards': {
       const id = input.moodboardId ? String(input.moodboardId) : '';

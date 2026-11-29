@@ -276,12 +276,23 @@ export async function getItemDetail(
 ): Promise<Record<string, unknown>> {
   const item = getItemById(ctx.db, id);
   if (!item) throw itemNotFound(id);
+  const analysis = await readAnalysis(ctx, item);
+  const reasons = analysis?.frameReasons ?? [];
   const frames = listFrames(ctx.db, id).map((frame) => ({
     index: frame.frameIndex,
     timestampSec: frame.timestampSec,
     filePath: toAbsolute(ctx, frame.filePath),
     isSceneCut: frame.isSceneCut,
+    reason: reasons[frame.frameIndex]?.reason ?? (frame.isSceneCut ? 'cut' : 'checkpoint'),
   }));
+  const contactSheetInfo = frames.length
+    ? {
+        frameCount: frames.length,
+        firstSec: Math.min(...frames.map((frame) => frame.timestampSec)),
+        lastSec: Math.max(...frames.map((frame) => frame.timestampSec)),
+        durationSec: analysis?.durationSec ?? item.durationSec ?? null,
+      }
+    : null;
   const folder = item.folderId ? getFolderById(ctx.db, item.folderId) : null;
   const audio = item.filePath
     ? await readJsonFile<AudioAnalysis>(
@@ -308,6 +319,7 @@ export async function getItemDetail(
     agentWritten: item.agentWritten,
     comments: item.comments,
     frames,
+    contactSheetInfo,
     contactSheetPath: item.filePath
       ? toAbsolute(ctx, `${analysisDir(item.filePath)}/contact-sheet.jpg`)
       : null,
@@ -316,7 +328,7 @@ export async function getItemDetail(
       : null,
     // The UI consumes `peakMoments`; the analysis cache stores the same list as `peaks`.
     audio: audio ? { ...audio, peakMoments: audio.peaks ?? [] } : null,
-    analysis: await readAnalysis(ctx, item),
+    analysis,
     usage: usageStats(ctx.db, id),
     folderPath: folder?.path ?? null,
   };

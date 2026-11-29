@@ -146,6 +146,75 @@ describe('MCP handshake and tools', () => {
     );
   });
 
+  it('video frames are fetchable by time and by window, with a readable sheet note', async () => {
+    const foldersResponse = await fetch(`${h.url}/api/folders?depth=2`);
+    const folders = (await foldersResponse.json()) as {
+      folders: Array<{ id: string; path: string }>;
+    };
+    const folder = folders.folders.find((entry) => entry.path === 'Launch Videos/SaaS');
+    expect(folder).toBeDefined();
+    const form = new FormData();
+    form.append('folderId', folder!.id);
+    form.append(
+      'files[]',
+      new Blob([await fs.readFile(path.join(fixtures, 'sample.mp4'))]),
+      'sample.mp4',
+    );
+    const uploaded = await fetch(`${h.url}/api/upload`, { method: 'POST', body: form });
+    expect(uploaded.status).toBe(201);
+    const uploadResult = (await uploaded.json()) as { items: Array<{ id: string }> };
+    const itemId = uploadResult.items[0]!.id;
+    await h.deps.queue.waitForIdle(20_000);
+
+    const detail = jsonOf(await call('get_item', { itemId }));
+    const frames = detail.frames as Array<{ index: number; timestampSec: number; reason: string }>;
+    expect(frames.length).toBeGreaterThan(0);
+    expect(frames.every((frame) => Boolean(frame.reason))).toBe(true);
+    const info = detail.contactSheetInfo as {
+      frameCount: number;
+      firstSec: number;
+      lastSec: number;
+    };
+    expect(info.frameCount).toBe(frames.length);
+
+    const byIndex = await call('get_item_image', { itemId, kind: 'frame', frameIndex: 0 });
+    expect(byIndex.isError).toBeFalsy();
+    expect(textOf(byIndex)).toContain('Frame #1');
+    const byTime = await call('get_item_image', { itemId, kind: 'frame', atSec: 1.5 });
+    expect(byTime.isError).toBeFalsy();
+
+    const window = await call('get_item_image', {
+      itemId,
+      kind: 'contactSheet',
+      startSec: 0,
+      endSec: 5,
+    });
+    expect(window.isError).toBeFalsy();
+    expect(textOf(window)).toContain('Custom window');
+    const block = (window.content as Array<{ type: string; data?: string }>).find(
+      (entry) => entry.type === 'image',
+    );
+    expect(Buffer.from(block?.data ?? '', 'base64').subarray(0, 2)).toEqual(
+      Buffer.from([0xff, 0xd8]),
+    );
+
+    const fullSheet = await call('get_item_image', { itemId, kind: 'contactSheet' });
+    expect(textOf(fullSheet)).toContain('Contact sheet:');
+    expect((await call('get_item_image', { itemId, kind: 'frame', frameIndex: 999 })).isError).toBe(
+      true,
+    );
+    expect(
+      (
+        await call('get_item_image', {
+          itemId,
+          kind: 'contactSheet',
+          startSec: 5,
+          endSec: 1,
+        })
+      ).isError,
+    ).toBe(true);
+  });
+
   it('save_item → Inbox → REST approve → update/log → moodboards → random', async () => {
     const saved = jsonOf(
       await call('save_item', {

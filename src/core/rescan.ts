@@ -187,8 +187,10 @@ export async function rescanLibrary(
       ) {
         const frames: ItemFrame[] = [];
         const files = (await fs.readdir(framesFolder)).sort();
+        const reasons = analysis.frameReasons ?? [];
         files.forEach((frameFile, index) => {
-          const timestamp = analysis.sceneTimestamps[index] ?? index;
+          const reason = reasons[index];
+          const timestamp = reason?.time ?? analysis.sceneTimestamps[index] ?? index;
           frames.push({
             id: randomUUID(),
             itemId: item.id,
@@ -197,7 +199,9 @@ export async function rescanLibrary(
             filePath: toPosix(
               path.relative(ctx.config.homeDir, path.join(framesFolder, frameFile)),
             ),
-            isSceneCut: analysis.sceneTimestamps.includes(timestamp),
+            isSceneCut: reason
+              ? reason.reason === 'cut'
+              : analysis.sceneTimestamps.includes(timestamp),
           });
         });
         replaceFrames(ctx.db, item.id, frames);

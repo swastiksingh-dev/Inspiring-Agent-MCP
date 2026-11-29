@@ -138,6 +138,9 @@ export interface AiProposal {
   payload: Record<string, unknown>;
 }
 
+/** Why a key frame was kept: a visual cut, a sound change, or a coverage checkpoint. */
+export type FrameReason = 'cut' | 'beat' | 'checkpoint';
+
 export interface ItemFrame {
   id: string;
   itemId: string;
@@ -219,6 +222,8 @@ export interface AnalysisJson {
   fps?: number;
   sceneTimestamps: number[];
   dominantColors: string[];
+  /** One entry per stored frame, in frame order — survives rescan. */
+  frameReasons?: Array<{ time: number; reason: FrameReason }>;
   pageCount?: number;
   audioPeaks?: number[];
   audio?: AudioAnalysis;

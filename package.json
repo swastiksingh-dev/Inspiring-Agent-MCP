@@ -33,6 +33,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "coverage": "vitest run --coverage",
+    "rebuild:sheets": "tsx scripts/rebuild-sheets.ts",
     "test:e2e": "npm run build:web && playwright test",
     "prepack": "npm run build"
   },
