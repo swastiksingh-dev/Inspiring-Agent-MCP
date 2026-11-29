@@ -106,7 +106,7 @@ test('AI assistant panel opens from the top bar and closes with Escape', async (
   const panel = page.getByRole('dialog', { name: 'AI assistant' });
   await expect(panel).toBeVisible();
   await expect(panel.getByRole('button', { name: 'AI settings', exact: true })).toBeVisible();
-  await expect(panel.getByText('not configured')).toBeVisible();
+  await expect(panel.getByText('not configured').first()).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
 });
@@ -119,7 +119,7 @@ test('AI panel header buttons respond (history, new chat, settings)', async ({ p
   await panel.getByRole('button', { name: 'Chat history' }).click();
   await expect(panel.getByText('Saved chats', { exact: true })).toBeVisible();
   await panel.getByRole('button', { name: 'New chat', exact: true }).first().click();
-  await expect(page.getByText('New chat ready')).toBeVisible();
+  await expect(page.getByText('New chat ready').first()).toBeVisible();
   await panel.getByRole('button', { name: 'AI settings', exact: true }).click();
   await expect(page).toHaveURL(/\/settings$/);
   await expect(page.getByRole('heading', { name: /Settings & Backup/ })).toBeVisible();

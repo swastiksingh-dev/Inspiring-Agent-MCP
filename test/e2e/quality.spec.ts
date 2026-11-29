@@ -84,7 +84,7 @@ test('moodboard prompt copy and item notes', async ({ page }) => {
     await note.fill(`E2E note ${suffix}`);
     await note.press('Tab');
     await page.reload();
-    await expect(page.getByText(`E2E note ${suffix}`)).toBeVisible();
+    await expect(page.getByText(`E2E note ${suffix}`).first()).toBeVisible();
   } else {
     test.info().annotations.push({
       type: 'gap',
