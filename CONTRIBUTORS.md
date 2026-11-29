@@ -2,7 +2,7 @@
 
 Inspiring Agent MCP is designed, owned and released by:
 
-- **Swastik Singh** ([@swastiksingh-dev](https://github.com/swastiksingh-dev)) — project author and maintainer. Repository: [Inspiring-Agent-MCP](https://github.com/swastiksingh-dev/Inspiring-Agent-MCP).
+- **Swastik Singh** ([@swastiksingh-dev](https://github.com/swastiksingh-dev)) — project author and maintainer. Repository: [Inspiring-Agent-MCP](https://github.com/swastiksingh-dev/Inspiring-Agent-MCP). GitHub attribution: `288515942+swastiksingh-dev@users.noreply.github.com`.
 
 Coding agents assisted with implementation, tests and documentation under the
 maintainer's direction. They are tooling, not rightsholders: the maintainer
