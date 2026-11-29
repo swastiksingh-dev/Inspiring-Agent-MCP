@@ -4,6 +4,12 @@
   "description": "Local-first creative inspiration and taste library for AI agents, exposed over MCP",
   "type": "module",
   "license": "MIT",
+  "contributors": [
+    {
+      "name": "Swastik Singh",
+      "url": "https://github.com/swastiksingh-dev"
+    }
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/swastiksingh-dev/inspiring-agent-mcp.git"
