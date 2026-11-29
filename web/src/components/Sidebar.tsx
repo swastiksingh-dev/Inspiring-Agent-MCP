@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Activity,
+  BookOpen,
   FolderHeart,
   Inbox,
   LayoutGrid,
@@ -23,6 +24,7 @@ const NAV = [
   { to: '/inbox', label: 'Inbox', icon: Inbox, end: false },
   { to: '/moodboards', label: 'Moodboards', icon: FolderHeart, end: false },
   { to: '/activity', label: 'Activity', icon: Activity, end: false },
+  { to: '/skills', label: 'Skill', icon: BookOpen, end: false },
   { to: '/settings', label: 'Settings', icon: Settings, end: false },
 ] as const;
 

@@ -6,7 +6,16 @@ and get_item_image for thumbnails, contact sheets, or key frames (vision models 
 Use search_items to find references by description, tags, or folder. When you use a
 reference, call log_usage with what it was used for. Save good outputs with save_item —
 they go to the user's Inbox for approval. Do not invent file paths; use only paths
-returned by these tools.`;
+returned by these tools.
+
+For any video work, call get_edit_plan, get_skill("edit-workflow") and get_skill("sound-design")
+first. Show the user a short plan in plain, non-technical language. Call get_item_audio on the
+reference before designing sound; copy its shape (quiet open, beat, silence before the last line,
+quiet finish) instead of inventing music. Never generate AI video clips — build pictures from real
+footage plus HTML/CSS/animation. Use only media the user supplied or that you fetched with
+get_assets / get_audio_assets, and credit it when the licence requires it. Never use purple-blue
+gradient blobs, neon glow everywhere, spinning 3D logos or generic centred slides. Measure a draft
+with get_item_audio(compareWith) and report honestly what you could not verify.`;
 
 /** In stateless HTTP there is no persisted clientInfo, so the bridge/header supplies it. */
 export function agentNameFromHeader(value: string | undefined): string {

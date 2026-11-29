@@ -181,6 +181,37 @@ export interface TrashEntry {
   name: string;
   trashedAt: string;
 }
+export interface SkillInfo {
+  name: string;
+  title: string;
+  description: string;
+  source: 'bundled' | 'user';
+}
+export interface Skill extends SkillInfo {
+  content: string;
+  missing?: boolean;
+}
+export interface AssetResult {
+  id: string;
+  title: string;
+  url: string;
+  thumbnail: string | null;
+  license: string;
+  licenseVersion: string | null;
+  creator: string | null;
+  source: string | null;
+  attribution: string;
+  durationSec?: number | null;
+  width?: number | null;
+  height?: number | null;
+}
+export interface AssetSearch {
+  kind: 'image' | 'audio';
+  query: string;
+  total: number;
+  results: AssetResult[];
+  note: string;
+}
 export interface UploadResult {
   items: ItemSummary[];
   errors: Array<{ name: string; message: string }>;
@@ -336,4 +367,13 @@ export const api = {
     request<{ ok: boolean }>(`/trash/${kind}/${encodeURIComponent(id)}/restore`, json('POST')),
   deleteTrash: (kind: 'folder' | 'item', id: string) =>
     request<undefined>(`/trash/${kind}/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  listSkills: () => request<{ skills: SkillInfo[] }>('/skills'),
+  getSkill: (name: string) => request<Skill>(`/skills/${encodeURIComponent(name)}`),
+  putSkill: (name: string, content: string) =>
+    request<Skill>(`/skills/${encodeURIComponent(name)}`, json('PUT', { content })),
+  deleteSkill: (name: string) =>
+    request<undefined>(`/skills/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  searchAssets: (kind: 'image' | 'audio', q: string, license?: string) =>
+    request<AssetSearch>(`/assets${query({ kind, q, license })}`),
 };

@@ -27,6 +27,7 @@ const MoodboardsScreen = screen(() => import('./screens/MoodboardsScreen.js'), '
 const ActivityScreen = screen(() => import('./screens/ActivityScreen.js'), 'ActivityScreen');
 const SettingsScreen = screen(() => import('./screens/SettingsScreen.js'), 'SettingsScreen');
 const OnboardingScreen = screen(() => import('./screens/OnboardingScreen.js'), 'OnboardingScreen');
+const SkillScreen = screen(() => import('./screens/SkillScreen.js'), 'SkillScreen');
 
 export function App() {
   const location = useLocation();
@@ -157,6 +158,7 @@ export function App() {
                   <Route path="/activity" element={<ActivityScreen />} />
                   <Route path="/settings" element={<SettingsScreen />} />
                   <Route path="/onboarding" element={<OnboardingScreen />} />
+                  <Route path="/skills" element={<SkillScreen />} />
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
               </Suspense>

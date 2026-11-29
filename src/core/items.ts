@@ -192,7 +192,9 @@ function toSummary(item: Item): ItemSummary {
     // Notes/links/PDFs never get a generated thumbnail — advertising one
     // makes the dashboard request a missing /files/* URL (console 404).
     thumbnailPath:
-      item.filePath && ['video', 'image', 'gif'].includes(item.type)
+      item.filePath &&
+      ['video', 'image', 'gif'].includes(item.type) &&
+      item.analysisStatus === 'done'
         ? `${item.filePath}.analysis/thumb.jpg`
         : null,
     width: item.width,

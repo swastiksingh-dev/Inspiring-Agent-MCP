@@ -260,7 +260,10 @@ function toSummary(item: import('../types.js').Item): ItemSummary {
     status: item.status,
     createdBy: item.createdBy,
     agentName: item.agentName,
-    thumbnailPath: item.filePath ? `${item.filePath}.analysis/thumb.jpg` : null,
+    thumbnailPath:
+      item.filePath && item.analysisStatus === 'done'
+        ? `${item.filePath}.analysis/thumb.jpg`
+        : null,
     width: item.width,
     height: item.height,
     durationSec: item.durationSec,

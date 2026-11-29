@@ -16,6 +16,8 @@ export const keys = {
   backups: ['backups'] as const,
   trash: ['trash'] as const,
   health: ['health'] as const,
+  skills: ['skills'] as const,
+  skill: (name: string) => ['skill', name] as const,
 };
 
 export const useHealth = () => useQuery({ queryKey: keys.health, queryFn: api.health });
@@ -350,5 +352,34 @@ export function useDeleteTrash() {
   return useMutation({
     mutationFn: ({ kind, id }: { kind: 'folder' | 'item'; id: string }) => api.deleteTrash(kind, id),
     onSuccess: () => void qc.invalidateQueries({ queryKey: keys.trash }),
+  });
+}
+
+export const useSkills = () =>
+  useQuery({ queryKey: keys.skills, queryFn: api.listSkills });
+
+export const useSkill = (name?: string) =>
+  useQuery({
+    queryKey: keys.skill(name ?? ''),
+    queryFn: () => api.getSkill(name ?? ''),
+    enabled: Boolean(name),
+  });
+
+export function useSaveSkill(name: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (content: string) => api.putSkill(name, content),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.skills });
+      void qc.invalidateQueries({ queryKey: keys.skill(name) });
+    },
+  });
+}
+
+export function useDeleteSkill() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: api.deleteSkill,
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.skills }),
   });
 }

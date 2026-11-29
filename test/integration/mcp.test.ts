@@ -31,7 +31,7 @@ async function call(name: string, args: Record<string, unknown> = {}): Promise<T
 }
 
 describe('MCP handshake and tools', () => {
-  it('advertises exact instructions and all 15 tools, with no agent delete/rename tools', async () => {
+  it('advertises exact instructions and all 20 tools, with no agent delete/rename tools', async () => {
     expect(h.client.getInstructions()).toContain('Call get_taste_profile first.');
     const { tools } = await h.client.listTools();
     const names = tools.map((tool) => tool.name).sort();
@@ -42,15 +42,20 @@ describe('MCP handshake and tools', () => {
         'get_item',
         'get_item_audio',
         'get_item_image',
+        'get_audio_assets',
+        'get_assets',
+        'get_edit_plan',
         'get_moodboard',
         'get_random_inspiration',
         'get_taste_profile',
         'list_folders',
         'list_items',
         'list_moodboards',
+        'list_skills',
         'log_usage',
         'save_item',
         'search_items',
+        'get_skill',
         'update_item',
       ].sort(),
     );
@@ -224,6 +229,71 @@ describe('MCP handshake and tools', () => {
     expect(((await response.json()) as { error: { code: string } }).error.code).toBe(
       'PAYLOAD_TOO_LARGE',
     );
+  });
+
+  it('exposes editing skills, a plain-language plan and a sound reuse plan', async () => {
+    const skills = jsonOf(await call('list_skills'));
+    const names = (skills.skills as Array<{ name: string }>).map((entry) => entry.name);
+    expect(names).toContain('edit-workflow');
+    expect(names).toContain('sound-design');
+    expect(names).toContain('gsap-3');
+    expect(names).toContain('three-js-3d');
+    expect(names).toContain('shader-vfx');
+    const guide = jsonOf(await call('get_skill', { name: 'sound-design' }));
+    expect(String(guide.content)).toContain('get_item_audio');
+    expect((await call('get_skill', { name: 'no-such-skill' })).isError).toBe(true);
+    const plan = jsonOf(await call('get_edit_plan'));
+    expect(String((plan.steps as string[])[0])).toMatch(/one sentence/);
+    expect((plan.hardRules as string[]).some((rule) => /AI-generated video/.test(rule))).toBe(true);
+
+    // A user-supplied skill is visible to the agent through the same tool.
+    const saved = await fetch(`${h.url}/api/skills/my-style`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: '# My Style\n\nKeep it quiet.\n' }),
+    });
+    expect(saved.status).toBe(201);
+    const custom = jsonOf(await call('get_skill', { name: 'my-style' }));
+    expect(String(custom.content)).toContain('Keep it quiet.');
+    expect(jsonOf(await call('list_skills')).skills).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: 'my-style', source: 'user' })]),
+    );
+  });
+
+  it('compares a draft’s sound with the reference in plain words', async () => {
+    const folders = (await (await fetch(`${h.url}/api/folders?depth=2`)).json()) as {
+      folders: Array<{ id: string; path: string }>;
+    };
+    const folder = folders.folders.find((entry) => entry.path === 'Launch Videos/SaaS');
+    async function uploadFixture(name: string): Promise<void> {
+      const form = new FormData();
+      form.append('folderId', folder!.id);
+      form.append('files[]', new Blob([await fs.readFile(path.join(fixtures, name))]), name);
+      expect((await fetch(`${h.url}/api/upload`, { method: 'POST', body: form })).status).toBe(201);
+    }
+    await uploadFixture('sample-audio.mp4');
+    await uploadFixture('sample.mp4');
+    await h.deps.queue.waitForIdle(30_000);
+    const items = (await (await fetch(`${h.url}/api/items?limit=100`)).json()) as {
+      items: Array<{ id: string; title: string }>;
+    };
+    const reference = items.items.find((item) => item.title === 'sample-audio');
+    expect(reference).toBeDefined();
+    const report = jsonOf(
+      await call('get_item_audio', {
+        itemId: reference!.id,
+        detail: 'brief',
+        compareWith: 'library/Launch Videos/SaaS/sample.mp4',
+      }),
+    );
+    expect(String(report.reusePlan)).toMatch(/calm|quiet|beat/i);
+    const comparison = report.comparison as { differences: string[]; verdict: string };
+    expect(comparison.verdict).toBeTruthy();
+    expect(comparison.differences.join(' ')).toMatch(/no audio track/i);
+    expect((await call('get_item_audio', {
+      itemId: reference!.id,
+      compareWith: '/etc/passwd',
+    })).isError).toBe(true);
   });
 
   it('exposes all three resources and the use_my_taste prompt', async () => {

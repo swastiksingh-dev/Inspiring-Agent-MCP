@@ -32,6 +32,10 @@ import { readTasteFile } from '../core/taste.js';
 import { AppError, type AudioAnalysis, type CoreContext } from '../types.js';
 import { audioSummaryPath, soundMapPath } from '../analysis/audio.js';
 import { readJsonFile, safeJoin } from '../core/paths.js';
+import { compareSound, resolveDraftPath, reusePlan } from '../analysis/sound-report.js';
+import { listSkills, skillText } from '../skills/index.js';
+import { EDIT_PLAN } from '../skills/plan.js';
+import { searchAssets, type AssetKind } from '../assets/openverse.js';
 
 export interface ToolDeps {
   ctx: CoreContext;
@@ -309,9 +313,13 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       inputSchema: {
         itemId: z.string().min(1),
         detail: z.enum(['brief', 'full']).default('brief'),
+        compareWith: z
+          .string()
+          .optional()
+          .describe('Path to a draft video inside the library, to compare its sound with this reference.'),
       },
     },
-    async ({ itemId, detail }) => {
+    async ({ itemId, detail, compareWith }) => {
       try {
         const item = getItemById(ctx.db, itemId);
         if (!item) throw new AppError('NOT_FOUND', 404, `Item '${itemId}' not found. Use search_items or list_items to find it.`);
@@ -334,10 +342,23 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           title: item.title,
           hasAudio: audio.hasAudio,
           summary: audio.summary,
+          reusePlan: reusePlan(audio),
           warnings: audio.warnings,
           peakMoments: audio.peaks.slice(0, detail === 'brief' ? 6 : 40),
           soundMapPath: soundMap,
         };
+        if (compareWith) {
+          const draftRelative = resolveDraftPath(ctx, compareWith);
+          const draftFile = safeJoin(ctx.config.homeDir, draftRelative);
+          if (!(await fs.stat(draftFile).then(() => true).catch(() => false))) {
+            throw new AppError(
+              'NOT_FOUND',
+              404,
+              `Draft '${draftRelative}' not found in the library. Put it there first, then try again.`,
+            );
+          }
+          Object.assign(base, { comparison: await compareSound(ctx, audio, draftRelative) });
+        }
         const output =
           detail === 'brief'
             ? base
@@ -530,6 +551,91 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       }
     },
   );
+
+  server.registerTool(
+    'list_skills',
+    {
+      title: 'List editing skills',
+      description:
+        'List the craft guides available for video editing (style, sound, GSAP, 3D, VFX, QA, and your own). Call this before get_skill when you need guidance on how to build or finish a video.',
+      inputSchema: {},
+    },
+    async () => {
+      try {
+        return ok({ skills: await listSkills(ctx.config.homeDir) });
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_skill',
+    {
+      title: 'Get editing skill',
+      description:
+        'Read one editing skill in full. Use it before writing composition code, designing sound, fetching assets or declaring a video finished. Names come from list_skills.',
+      inputSchema: { name: z.string().min(1) },
+    },
+    async ({ name }) => {
+      try {
+        return ok({ name, content: await skillText(ctx.config.homeDir, name) });
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_edit_plan',
+    {
+      title: 'Get a plain-English edit plan',
+      description:
+        'Get a short, human-readable plan and the hard quality rules for a video edit. Show it to the user before you start building. Use get_skill for the full craft guides.',
+      inputSchema: {},
+    },
+    async () => ok(EDIT_PLAN),
+  );
+
+  const assetInput = {
+    query: z.string().min(1),
+    license: z.string().optional(),
+    limit: z.number().int().min(1).max(20).default(8),
+  };
+
+  server.registerTool(
+    'get_assets',
+    {
+      title: 'Get free licensed images',
+      description:
+        'Search Openverse for free, Creative-Commons images. Use it when the user wants more pictures than their library has. Returns licence and credit text — always credit when the licence asks for it.',
+      inputSchema: assetInput,
+    },
+    async (input) => {
+      try {
+        return ok(await searchAssets('image' as AssetKind, input));
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_audio_assets',
+    {
+      title: 'Get free licensed audio',
+      description:
+        'Search Openverse for free, Creative-Commons music and sound effects. Use it only after reading the reference sound with get_item_audio, and only when the user supplied no licensed audio. Returns licence and credit text.',
+      inputSchema: assetInput,
+    },
+    async (input) => {
+      try {
+        return ok(await searchAssets('audio' as AssetKind, input));
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  );
 }
 
 function toSummaryLike(item: ReturnType<typeof listItems>[number]) {
@@ -545,7 +651,10 @@ function toSummaryLike(item: ReturnType<typeof listItems>[number]) {
     createdBy: item.createdBy,
     agentName: item.agentName,
     sourceUrl: item.sourceUrl,
-    thumbnailPath: item.filePath ? `${item.filePath}.analysis/thumb.jpg` : null,
+    thumbnailPath:
+      item.filePath && item.analysisStatus === 'done'
+        ? `${item.filePath}.analysis/thumb.jpg`
+        : null,
     width: item.width,
     height: item.height,
     durationSec: item.durationSec,

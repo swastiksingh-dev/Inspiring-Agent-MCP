@@ -21,7 +21,9 @@ export default defineConfig({
   webServer: {
     command: `npx tsx src/cli.ts --home "${home}"`,
     url: 'http://127.0.0.1:4747/api/health',
-    reuseExistingServer: true,
+    // Never let the browser suite write into the user's real library through an
+    // already-running server. Stop the live app before running Playwright.
+    reuseExistingServer: false,
     timeout: 120_000,
   },
 });
