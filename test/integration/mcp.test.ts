@@ -31,12 +31,13 @@ async function call(name: string, args: Record<string, unknown> = {}): Promise<T
 }
 
 describe('MCP handshake and tools', () => {
-  it('advertises exact instructions and all 20 tools, with no agent delete/rename tools', async () => {
+  it('advertises exact instructions and all 29 tools, with no agent delete/rename tools', async () => {
     expect(h.client.getInstructions()).toContain('Call get_taste_profile first.');
     const { tools } = await h.client.listTools();
     const names = tools.map((tool) => tool.name).sort();
     expect(names).toEqual(
       [
+        'check_my_edit',
         'create_folder',
         'get_folder',
         'get_item',
@@ -46,6 +47,7 @@ describe('MCP handshake and tools', () => {
         'get_assets',
         'get_edit_plan',
         'get_moodboard',
+        'get_motion',
         'get_random_inspiration',
         'get_taste_profile',
         'list_folders',
@@ -56,6 +58,13 @@ describe('MCP handshake and tools', () => {
         'save_item',
         'search_items',
         'get_skill',
+        'sound_critique',
+        'sound_kit',
+        'sound_make',
+        'sound_measure',
+        'sound_profile',
+        'sound_ready',
+        'sound_timeline',
         'update_item',
       ].sort(),
     );
@@ -260,6 +269,16 @@ describe('MCP handshake and tools', () => {
     );
   });
 
+  it('exposes sound-engine status and tested motion recipes', async () => {
+    const ready = jsonOf(await call('sound_ready'));
+    expect(typeof ready.installed).toBe('boolean');
+    expect(String(ready.hint)).toBeTruthy();
+    const motion = jsonOf(await call('get_motion', { event: 'beat or hit' }));
+    expect(String(motion.recipe)).toContain('Flash-through-warm-white');
+    expect((motion.available as string[])).toContain('quiet open');
+    expect((await call('get_motion', { event: 'no-such-event' })).isError).toBe(true);
+  });
+
   it('compares a draft’s sound with the reference in plain words', async () => {
     const folders = (await (await fetch(`${h.url}/api/folders?depth=2`)).json()) as {
       folders: Array<{ id: string; path: string }>;
@@ -290,6 +309,15 @@ describe('MCP handshake and tools', () => {
     const comparison = report.comparison as { differences: string[]; verdict: string };
     expect(comparison.verdict).toBeTruthy();
     expect(comparison.differences.join(' ')).toMatch(/no audio track/i);
+    const gate = jsonOf(
+      await call('check_my_edit', {
+        itemId: reference!.id,
+        compareWith: 'library/Launch Videos/SaaS/sample.mp4',
+      }),
+    );
+    expect(gate.pass).toBe(false);
+    expect(String(gate.verdict)).toBeTruthy();
+    expect((gate.fixes as string[]).length).toBeGreaterThan(0);
     expect((await call('get_item_audio', {
       itemId: reference!.id,
       compareWith: '/etc/passwd',

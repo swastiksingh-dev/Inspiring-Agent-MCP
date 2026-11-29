@@ -5,6 +5,7 @@ import { mapAsset, searchAssets } from '../../src/assets/openverse.js';
 import { getFont, listFonts } from '../../src/assets/fonts.js';
 import { listTexts } from '../../src/assets/text.js';
 import { feelInfo } from '../../src/analysis/sound-report.js';
+import { getMotion } from '../../src/sound/motion.js';
 import type { AudioAnalysis } from '../../src/types.js';
 import { tempCtx } from './support.js';
 
@@ -31,6 +32,9 @@ describe('editing skills', () => {
         'gsap-3',
         'three-js-3d',
         'shader-vfx',
+        'earshot',
+        'real-sound',
+        'motion-recipes',
       ]),
     );
     await expect(skillText(harness.ctx.config.homeDir, 'missing')).rejects.toThrow(/Available skills/);
@@ -48,6 +52,12 @@ describe('editing skills', () => {
   it('keeps the edit plan in plain language with hard rules', () => {
     expect(EDIT_PLAN.steps[0]).toMatch(/one sentence/);
     expect(EDIT_PLAN.hardRules.join(' ')).toMatch(/No AI-generated video clips/);
+  });
+
+  it('returns a tested motion recipe for one sound event', async () => {
+    const recipe = await getMotion(harness.ctx.config.homeDir, 'silence');
+    expect(recipe).toContain('Stop moving');
+    await expect(getMotion(harness.ctx.config.homeDir, 'not-an-event')).rejects.toThrow(/Available/);
   });
 });
 

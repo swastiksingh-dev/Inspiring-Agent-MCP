@@ -18,7 +18,10 @@ quiet finish) instead of inventing music. Never generate AI video clips — buil
 footage plus HTML/CSS/animation. Use only media the user supplied or that you fetched with
 get_assets / get_audio_assets, and credit it when the licence requires it. Never use purple-blue
 gradient blobs, neon glow everywhere, spinning 3D logos or generic centred slides. Measure a draft
-with get_item_audio(compareWith) and report honestly what you could not verify.`;
+with get_item_audio(compareWith) or check_my_edit and do not render the final until it passes.
+For sound effects call sound_ready, then sound_make or sound_kit — never generate audio in code.
+Use get_motion for tested transitions tied to those sound events. Optional listening tools
+(sound_timeline, sound_profile, sound_critique) work only after their one-time model download.`;
 
 /** In stateless HTTP there is no persisted clientInfo, so the bridge/header supplies it. */
 export function agentNameFromHeader(value: string | undefined): string {

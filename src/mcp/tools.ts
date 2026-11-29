@@ -36,6 +36,17 @@ import { compareSound, feelInfo, resolveDraftPath, reusePlan } from '../analysis
 import { listSkills, skillText } from '../skills/index.js';
 import { EDIT_PLAN } from '../skills/plan.js';
 import { searchAssets, type AssetKind } from '../assets/openverse.js';
+import {
+  buildSoundProfile,
+  critiqueSound,
+  earshotStatus,
+  installEarshot,
+  makeKit,
+  makeSound,
+  measureSound,
+  soundTimeline,
+} from '../sound/earshot.js';
+import { getMotion, MOTION_EVENTS } from '../sound/motion.js';
 
 export interface ToolDeps {
   ctx: CoreContext;
@@ -633,6 +644,217 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     async (input) => {
       try {
         return ok(await searchAssets('audio' as AssetKind, input));
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'sound_ready',
+    {
+      title: 'Sound engine status',
+      description:
+        'Check whether the local sound engine is installed. Call this before sound_make or sound_kit. With install:true it installs the small engine locally; listening models are never downloaded automatically.',
+      inputSchema: { install: z.boolean().default(false) },
+    },
+    async ({ install }) => {
+      try {
+        if (install) return ok(await installEarshot(ctx));
+        return ok(await earshotStatus(ctx));
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'sound_make',
+    {
+      title: 'Make a licensed sound from words',
+      description:
+        'Create a sound effect locally from a plain-language request, rendered from public-domain recordings. Use this instead of generating audio in code. Returns a file path and a short report.',
+      inputSchema: {
+        request: z.string().min(1),
+        durationSec: z.number().min(0.1).max(30).optional(),
+        loudness: z.number().min(-40).max(-1).optional(),
+        seed: z.number().int().min(0).optional(),
+      },
+    },
+    async (input) => {
+      try {
+        return ok(await makeSound(ctx, input.request, input));
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'sound_kit',
+    {
+      title: 'Get a launch-film sound kit',
+      description:
+        'Render a set of film-sound roles (flash, impact, riser, whoosh, logo hit) with levels and cut positions measured from professional launch films. Use this to make sound fit the edit instead of choosing random tracks.',
+      inputSchema: { preset: z.enum(['launch', 'calm', 'crisp', 'minimal']).default('launch') },
+    },
+    async ({ preset }) => {
+      try {
+        return ok(await makeKit(ctx, preset));
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'sound_measure',
+    {
+      title: 'Measure a sound file',
+      description:
+        'Measure loudness, true peak, tempo and key of a sound file in the library with no AI model. Use it before mixing and after rendering.',
+      inputSchema: { filePath: z.string().min(1) },
+    },
+    async ({ filePath }) => {
+      try {
+        const relative = filePath.replace(/\\/g, '/').replace(/^\/+/, '');
+        return ok({ filePath: relative, report: await measureSound(ctx, relative) });
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'sound_timeline',
+    {
+      title: 'Read a video’s sound timeline',
+      description:
+        'Find sound events, the beat grid and the sync between sound and picture cuts in a video in the library. Requires the optional listening models.',
+      inputSchema: { filePath: z.string().min(1) },
+    },
+    async ({ filePath }) => {
+      try {
+        const relative = filePath.replace(/\\/g, '/').replace(/^\/+/, '');
+        return ok({ filePath: relative, report: await soundTimeline(ctx, relative) });
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'sound_profile',
+    {
+      title: 'Learn the feel of your references',
+      description:
+        'Build a sound profile from reference films you supply, so critiques match your taste instead of a generic scorecard. Requires the optional listening models.',
+      inputSchema: {
+        files: z.array(z.string().min(1)).min(1),
+        outPath: z.string().min(1),
+      },
+    },
+    async ({ files, outPath }) => {
+      try {
+        return ok({
+          profile: outPath,
+          report: await buildSoundProfile(
+            ctx,
+            files.map((file) => file.replace(/\\/g, '/').replace(/^\/+/, '')),
+            outPath.replace(/\\/g, '/').replace(/^\/+/, ''),
+          ),
+        });
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'sound_critique',
+    {
+      title: 'Critique a soundtrack',
+      description:
+        'Score a video’s soundtrack against a launch-film profile and return timestamped fixes. Use a profile made from your own references when possible. Requires the optional listening models.',
+      inputSchema: {
+        filePath: z.string().min(1),
+        profilePath: z.string().optional(),
+      },
+    },
+    async ({ filePath, profilePath }) => {
+      try {
+        const relative = filePath.replace(/\\/g, '/').replace(/^\/+/, '');
+        return ok({
+          filePath: relative,
+          report: await critiqueSound(
+            ctx,
+            relative,
+            profilePath?.replace(/\\/g, '/').replace(/^\/+/, ''),
+          ),
+        });
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_motion',
+    {
+      title: 'Get a tested motion recipe',
+      description:
+        'Read a copy-ready transition or VFX recipe tied to a sound event (flash, whip, slow push, match cut, light leak, 3D depth, finishing stack). Use this instead of inventing basic VFX.',
+      inputSchema: { event: z.string().optional() },
+    },
+    async ({ event }) => {
+      try {
+        return ok({
+          event: event ?? 'all',
+          available: MOTION_EVENTS,
+          recipe: await getMotion(ctx.config.homeDir, event),
+        });
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'check_my_edit',
+    {
+      title: 'Final sound fit check',
+      description:
+        'Compare a draft video with a reference and return a plain pass/fail with the three biggest sound fixes. Call this before rendering a final video. It uses the local analyser and needs no AI model.',
+      inputSchema: {
+        itemId: z.string().min(1),
+        compareWith: z.string().min(1),
+      },
+    },
+    async ({ itemId, compareWith }) => {
+      try {
+        const item = getItemById(ctx.db, itemId);
+        if (!item) throw new AppError('NOT_FOUND', 404, `Item '${itemId}' not found.`);
+        if (!item.filePath || item.type !== 'video') {
+          throw new AppError('UNSUPPORTED_MEDIA', 415, 'Only uploaded videos have a sound report.');
+        }
+        const reference = await readJsonFile<AudioAnalysis>(
+          safeJoin(ctx.config.homeDir, audioSummaryPath(item.filePath)),
+        );
+        if (!reference) {
+          throw new AppError('NOT_FOUND', 404, 'No sound report for the reference. Retry its analysis first.');
+        }
+        const draftRelative = resolveDraftPath(ctx, compareWith);
+        if (!(await fs.stat(safeJoin(ctx.config.homeDir, draftRelative)).then(() => true).catch(() => false))) {
+          throw new AppError('NOT_FOUND', 404, `Draft '${draftRelative}' not found in the library.`);
+        }
+        const comparison = await compareSound(ctx, reference, draftRelative);
+        const pass = comparison.draftHasAudio && comparison.feel.energyMatch !== 'different' && comparison.feel.fixes.length === 0;
+        return ok({
+          ...comparison,
+          fixes: comparison.feel.fixes,
+          pass,
+          verdict: pass ? 'Pass — sound fits the reference.' : comparison.verdict,
+        });
       } catch (error) {
         return fail(error);
       }

@@ -8,11 +8,11 @@
 
 ![license](https://img.shields.io/badge/license-MIT-3E6FB0)
 ![runtime](https://img.shields.io/badge/Node-20%2B-5FBF8F)
-![tools](https://img.shields.io/badge/20-MCP%20tools-E8805F)
+![tools](https://img.shields.io/badge/29-MCP%20tools-E8805F)
 ![privacy](https://img.shields.io/badge/local--first-8A8A8A)
 ![platforms](https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-3E6FB0)
 
-**20 MCP tools · 3 resources · 1 prompt · HTTP + stdio · no telemetry**
+**29 MCP tools · 3 resources · 1 prompt · HTTP + stdio · no telemetry**
 
 </div>
 
@@ -55,7 +55,7 @@ Everything lives in one folder you can open in Finder or Explorer. The SQLite fi
 
 </div>
 
-| **20** | **15** | **3** | **1** | **0** |
+| **29** | **17** | **3** | **1** | **0** |
 | :---: | :---: | :---: | :---: | :---: |
 | MCP tools | editing skills | MCP resources | starter prompt | accounts / telemetry |
 
@@ -285,6 +285,8 @@ The library works fully without AI; it is never required for uploads, search or 
 | `update_item` | Edit description / tags / why-I-like-it (marked agent-written). |
 | `log_usage` | Record what a reference was used for. |
 | `create_folder` | Propose a category. |
+
+**Sound and motion:** `sound_ready`, `sound_make`, `sound_kit`, `sound_measure`, `sound_timeline`, `sound_profile`, `sound_critique`, `get_motion`, `check_my_edit`. The local earshot sound engine is optional and installs only on request; listening models are never downloaded automatically.
 
 **Resources:** `inspiring://taste`, `inspiring://folder/{path}/taste`, `inspiring://moodboard/{id}` · **Prompt:** `use_my_taste`
 
