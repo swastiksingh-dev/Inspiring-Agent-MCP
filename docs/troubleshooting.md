@@ -154,6 +154,19 @@ Work through this order:
 
 ---
 
+## npm warns about install scripts
+
+npm 11.6+ may print `install-scripts  ... not yet covered by allowScripts` for
+`better-sqlite3` and `ffmpeg-static` when installing the package. This is npm's
+own approval system reading **your project's** `allowScripts` setting; it is not
+an error and the install still succeeds. Run `npm install-scripts ls` to review,
+and `npm install-scripts approve better-sqlite3 ffmpeg-static` in your project if
+you want the warning gone. Verify the result with `npx inspiring-agent-mcp doctor`.
+No binary is downloaded at app startup — only the approved install step fetches
+the prebuilt SQLite binding and ffmpeg binary.
+
+---
+
 ## Still stuck
 
 Report the exact command you ran, the exact error text, your OS and Node version, and roughly how many items are in the library. Do not paste private `taste.md` contents or full URLs with tokens. The error text is designed to suggest the next action — include it verbatim.

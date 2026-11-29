@@ -34,7 +34,22 @@ let tempDir: string;
 
 beforeAll(async () => {
   tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'inspiring-npm-pack-'));
-}, 120_000);
+  // Keep the gate self-contained: a fresh clone (or a CI job that runs tests
+  // before build) has no dist/ yet. Build once here so `npm pack --dry-run`
+  // inspects the same contents a real publish would ship.
+  const dashboardEntry = path.join(repoRoot, 'web', 'dist', 'index.html');
+  if (!existsSync(builtCli) || !existsSync(dashboardEntry)) {
+    const { command, prefixArgs, useShell } = npmInvocation();
+    await execFileAsync(command, [...prefixArgs, 'run', 'build'], {
+      cwd: repoRoot,
+      env: { ...process.env, NODE_OPTIONS: '' },
+      maxBuffer: 16 * 1024 * 1024,
+      timeout: 300_000,
+      windowsHide: true,
+      shell: useShell,
+    });
+  }
+}, 300_000);
 
 afterAll(async () => {
   if (tempDir) await fs.rm(tempDir, { recursive: true, force: true }).catch(() => undefined);

@@ -28,6 +28,8 @@ import { analysisDir, sidecarPath, writeSidecar } from './items.js';
 interface TrashMeta {
   kind: 'item' | 'folder';
   id: string;
+  /** Human-readable label shown in the Settings trash list. */
+  name: string;
   originalPath: string;
   trashedAt: string;
   [key: string]: unknown;
@@ -66,6 +68,7 @@ export async function trashItem(ctx: CoreContext, id: string): Promise<void> {
   const dir = await trashEntry(ctx, {
     kind: 'item',
     id,
+    name: item.title || (item.filePath ? path.basename(item.filePath) : id),
     originalPath: item.filePath ?? '',
     trashedAt: new Date().toISOString(),
   });
@@ -123,6 +126,7 @@ export async function trashFolder(ctx: CoreContext, id: string): Promise<void> {
   const dir = await trashEntry(ctx, {
     kind: 'folder',
     id,
+    name: folder.name,
     originalPath: folder.path,
     trashedAt: new Date().toISOString(),
     parentId: folder.parentId,
@@ -235,7 +239,15 @@ export async function listTrash(ctx: CoreContext): Promise<TrashMeta[]> {
     const meta = await readJsonFile<TrashMeta>(
       safeJoin(ctx.config.trashDir, entry.name, 'meta.json'),
     );
-    if (meta) result.push(meta);
+    if (meta) {
+      // Older trash entries predate the `name` field; derive a label so the
+      // Settings list never shows "undefined" and Restore stays discoverable.
+      if (!meta.name) {
+        const original = typeof meta.originalPath === 'string' ? meta.originalPath : '';
+        meta.name = original.split(/[\\/]/).filter(Boolean).pop() || meta.id;
+      }
+      result.push(meta);
+    }
   }
   return result;
 }

@@ -19,7 +19,7 @@ test('Skill tab shows guides and can save a user skill', async ({ page }) => {
   await expect(editor).toBeVisible();
   await editor.fill('# E2E Skill\n\nKeep the ending quiet.\n');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Skill saved')).toBeVisible();
+  await expect(page.getByText('Skill saved', { exact: true })).toBeVisible();
   await page.reload();
   await page.getByRole('button', { name: /E2E Skill/i }).click();
   await expect(page.getByRole('textbox', { name: `Skill ${name}` })).toHaveValue(/Keep the ending quiet/);

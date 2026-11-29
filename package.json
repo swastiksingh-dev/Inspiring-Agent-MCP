@@ -4,6 +4,24 @@
   "description": "Local-first creative inspiration and taste library for AI agents, exposed over MCP",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/swastiksingh-dev/Inspiring-Agent-MCP.git"
+  },
+  "homepage": "https://github.com/swastiksingh-dev/Inspiring-Agent-MCP#readme",
+  "bugs": {
+    "url": "https://github.com/swastiksingh-dev/Inspiring-Agent-MCP/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "inspiration",
+    "taste",
+    "video",
+    "creative",
+    "local-first",
+    "opencode"
+  ],
   "engines": {
     "node": ">=20"
   },
@@ -19,13 +37,16 @@
     "assets/fonts/",
     "assets/brand/",
     "docs/*.md",
+    "!docs/*HANDOFF.md",
+    "!docs/lighthouse-accessibility.json",
     "!docs/COMPACT_HANDOFF.md",
     "!docs/EDITING_HANDOFF.md",
     "!docs/COORDINATION.md",
     "!docs/COORDINATION_PHASE2.md",
     "README.md",
     "LICENSE",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "server.json"
   ],
   "scripts": {
     "build": "npm run build:backend && npm run build:web",

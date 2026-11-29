@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.CHANGE-ME/inspiring-agent-mcp",
+  "name": "io.github.swastiksingh-dev/inspiring-agent-mcp",
   "title": "Inspiring Agent MCP",
   "description": "Local-first taste library for AI agents, exposed over MCP with 29 tools, 3 resources and a prompt.",
   "version": "1.0.0",

@@ -21,7 +21,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [20, 24]
+        # Vitest 5 requires Node >=22.12 (Map.groupBy in its reporter); the published
+        # CLI still supports Node >=20, which is declared separately in package.json.
+        node-version: [22, 24]
     steps:
       - uses: actions/checkout@v4
 
@@ -40,11 +42,12 @@ jobs:
         run: npm run lint
 
       # `pretest` generates the small committed-style media fixtures first.
-      - name: Unit + integration tests
-        run: npm test
-
+      # Build must precede tests: the npm-pack gate inspects dist/ and web/dist/.
       - name: Build backend and dashboard
         run: npm run build
+
+      - name: Unit + integration tests
+        run: npm test
 
       # Browsers are installed in CI only; developers use their local install.
       - name: Install Playwright browser (CI only)

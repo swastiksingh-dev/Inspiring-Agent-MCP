@@ -32,12 +32,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Build first: the npm-pack gate inspects dist/ and web/dist/.
       - name: Verify before publishing
         run: |
           npm run typecheck
           npm run lint
-          npm test
           npm run build
+          npm test
 
       # `prepack` runs the build again; --dry-run shows exactly what would ship.
       - name: Inspect package contents

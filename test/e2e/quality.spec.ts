@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInboxItem } from './helpers.js';
 
@@ -55,7 +56,8 @@ test('moodboard prompt copy and item notes', async ({ page }) => {
   await page.getByRole('button', { name: 'New moodboard' }).click();
   await page.getByRole('textbox', { name: 'Moodboard name' }).fill(`Board ${suffix}`);
   await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
-  await page.getByRole('heading', { name: `Board ${suffix}` }).waitFor();
+  // Boards render as actionable cards, not headings.
+  await expect(page.getByText(`Board ${suffix}`, { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Add references' }).click();
   const choices = page.getByRole('dialog', { name: 'Add references' }).locator('button');
@@ -130,7 +132,10 @@ test.describe('reduced motion', () => {
 test('in-app reduced-motion toggle persists across reload', async ({ page }) => {
   await page.goto('/settings');
   const toggle = page.getByLabel('Reduced motion');
-  await toggle.check({ force: true });
+  // The checkbox is controlled by server state: click, then poll for the
+  // mutation/refetch instead of relying on check()'s immediate state assertion.
+  await toggle.click({ force: true });
+  await expect(toggle).toBeChecked({ timeout: 10_000 });
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduced');
   await page.reload();
   await expect(page.getByLabel('Reduced motion')).toBeChecked();
@@ -161,7 +166,17 @@ test.describe('mobile item detail', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test('detail screen is readable without horizontal scrolling', async ({ page }) => {
-    await uploadThroughUi(page);
+    // At 390px the Create folder control lives in the mobile drawer, so seed
+    // the reference through the REST API and test the detail layout itself.
+    const folder = await (
+      await page.request.post('/api/folders', { data: { name: `Mobile ${suffix}` } })
+    ).json() as { id: string };
+    await page.request.post('/api/upload', {
+      multipart: {
+        folderId: folder.id,
+        file: { name: 'sample.jpg', mimeType: 'image/jpeg', buffer: readFileSync(fixture) },
+      },
+    });
     const items = (await (await page.request.get('/api/items?limit=1')).json()) as {
       items: Array<{ id: string }>;
     };

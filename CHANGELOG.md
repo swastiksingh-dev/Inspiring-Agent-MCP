@@ -44,6 +44,14 @@ yet; publishing and the GitHub release are owner-run steps.
   the draft's analysis cache.
 - Startup makes no external network call; assistant config snippets and
   package contents are kept local.
+- CI builds before testing, so the npm-pack gate sees `dist/cli.js` and
+  `web/dist/index.html` on a fresh checkout. CI runs Node 22 and 24 because
+  Vitest 5 requires Node >=22.12; the published CLI still supports Node >=20.
+- The npm pack test builds the dashboard once when a clone has no `dist/`,
+  keeping the gate self-contained.
+- GitHub metadata is set (description, topics, homepage), the npm package now
+  declares repository/homepage/keywords, and the MCP registry name uses the
+  real repository namespace instead of a placeholder.
 
 ### Notes
 
